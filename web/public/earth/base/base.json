@@ -1,0 +1,140 @@
+{
+ "schema": 2,
+ "width": 2048,
+ "height": 1024,
+ "projection": "equirectangular, lon -180..180 left to right, lat 90..-90 top to bottom",
+ "maps": [
+  {
+   "file": "/earth/base/blue-marble-01.jpg",
+   "month": 1,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-01",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-02.jpg",
+   "month": 2,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-02",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-03.jpg",
+   "month": 3,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-03",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-04.jpg",
+   "month": 4,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-04",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-05.jpg",
+   "month": 5,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-05",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-06.jpg",
+   "month": 6,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-06",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-07.jpg",
+   "month": 7,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-07",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-08.jpg",
+   "month": 8,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-08",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-09.jpg",
+   "month": 9,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-09",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-10.jpg",
+   "month": 10,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-10",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-11.jpg",
+   "month": 11,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-11",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/blue-marble-12.jpg",
+   "month": 12,
+   "layer": "BMNG base (no topography/bathymetry)",
+   "time": "2004-12",
+   "role": "day side land and ocean color",
+   "source": "NASA Blue Marble Next Generation (MODIS, 2004 monthly cloud-free composite), NASA Earth Observatory / Reto Stöckli",
+   "via": "NASA Earth Observatory (assets.science.nasa.gov, resized by server)",
+   "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+  },
+  {
+   "file": "/earth/base/black-marble.jpg",
+   "month": null,
+   "layer": "VIIRS_Black_Marble",
+   "time": "2016-01-01",
+   "role": "night side city lights",
+   "source": "NASA Black Marble (Suomi NPP VIIRS, 2016 composite)",
+   "via": "NASA GIBS WMS",
+   "page": null
+  }
+ ],
+ "credit": "NASA Earth Observatory Blue Marble Next Generation (Reto Stöckli) / NASA Black Marble via NASA GIBS (ESDIS)",
+ "note": "past composites (2004 monthly / 2016), not live; pick the day map by the month of the screen time; clouds come from /images/earth/global/ (live)"
+}

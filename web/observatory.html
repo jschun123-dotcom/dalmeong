@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="/icons/icon-a-earthrise.svg" type="image/svg+xml" /> <!-- #192 탭 아이콘(시안 A, 사람이 고름) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>달멍 관측소</title>
+    <style>
+      /* 힐링 공간(index.html)과 같은 차분한 색: 검은 바탕, 옅은 회색 글자, 실제=파랑 계열, 연출·예보=주황 계열 */
+      :root { --bg: #05070c; --panel: rgba(255,255,255,.035); --line: rgba(255,255,255,.09);
+              --ink: #dcdcdc; --ink2: #a8a8a8; --ink3: #7a7a7a;
+              --actual: #4b97d2; --forecast: #c4823c; --pass: #9ccf8a; --fail: #e6a07a; }
+      html, body { margin: 0; background: var(--bg); color: var(--ink);
+                   font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+      main { max-width: 880px; margin: 0 auto; padding: 40px 16px 64px; }
+      header h1 { margin: 0; font-weight: 300; font-size: 32px; letter-spacing: .3em; }
+      header p { margin: 8px 0 0; color: var(--ink2); font-size: 14px; line-height: 1.6; }
+      header .meta { color: var(--ink3); font-size: 12.5px; }
+      a { color: #cfd8e3; text-decoration-color: rgba(207,216,227,.4); }
+      section { margin-top: 28px; padding: 18px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+      h2 { margin: 0 0 12px; font-size: 13px; font-weight: 500; color: var(--ink2); letter-spacing: .12em; }
+      .fail { display: none; color: var(--fail); font-size: 13px; }
+      section.unavailable .fail { display: block; }
+      section.unavailable .body { display: none; }
+      .empty { color: var(--ink3); font-size: 13px; }
+      #fake-note { margin-top: 16px; padding: 8px 12px; border: 1px dashed rgba(242,196,141,.5); border-radius: 8px;
+                   color: #f2c48d; font-size: 13px; }
+      #load-fail { margin-top: 16px; color: var(--fail); font-size: 13px; }
+
+      /* 지금 모델 */
+      .model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 24px; }
+      .k { font-size: 12px; color: var(--ink3); }
+      .v { margin-top: 4px; font-size: 17px; }
+      .v.big { font-size: 22px; font-weight: 300; letter-spacing: .04em; }
+      .sub { margin-top: 2px; font-size: 12.5px; color: var(--ink2); }
+      #gate-checks { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; line-height: 1.75; }
+      .mark { display: inline-block; width: 1.1em; font-weight: 600; }
+      .pass { color: var(--pass); } .fail-text { color: var(--fail); }
+      .why { color: var(--ink2); }
+
+      /* 그래프 */
+      .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink2); margin-bottom: 6px; }
+      .sw { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 6px; border-top: 2px solid; }
+      .sw-actual { border-color: var(--actual); } .sw-forecast { border-color: var(--forecast); border-top-style: dashed; }
+      .chart-wrap { position: relative; }
+      #chart-svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+      #chart-svg .grid line { stroke: rgba(255,255,255,.07); stroke-width: 1; }
+      #chart-svg .grid text, #chart-svg .storm-label { fill: var(--ink3); font-size: 11px; }
+      #chart-svg .storm { stroke: rgba(230,160,122,.35); stroke-dasharray: 2 4; }
+      #chart-svg path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+      #chart-svg .line-actual { stroke: var(--actual); }
+      #chart-svg .line-forecast { stroke: var(--forecast); stroke-dasharray: 6 4; }
+      #chart-svg circle.dot.line-actual { fill: var(--actual); stroke: none; }
+      #chart-svg circle.dot.line-forecast { fill: var(--forecast); stroke: none; }
+      #chart-svg .cross { stroke: rgba(255,255,255,.25); }
+      #chart-svg .marker { stroke: var(--bg); stroke-width: 2; }
+      #chart-svg .marker-actual { fill: var(--actual); } #chart-svg .marker-forecast { fill: var(--forecast); }
+      #chart-tip { position: absolute; pointer-events: none; min-width: 130px; padding: 6px 10px; font-size: 12px; line-height: 1.6;
+                   background: rgba(10,12,18,.92); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); }
+      #chart-tip .tip-head { color: var(--ink2); }
+      #chart-tip b { font-weight: 500; font-variant-numeric: tabular-nums; }
+      .chart-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 6px; font-size: 12.5px; color: var(--ink2); }
+
+      /* 표 */
+      details summary { cursor: pointer; color: var(--ink2); font-size: 12.5px; margin-top: 10px; }
+      .table-scroll { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th { text-align: left; font-weight: 500; color: var(--ink3); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+      td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.05); vertical-align: top; }
+      td.num { text-align: right; font-variant-numeric: tabular-nums; }
+      td.ver { white-space: nowrap; font-variant-numeric: tabular-nums; }
+      td:first-child { white-space: nowrap; color: var(--ink2); }
+      footer { margin-top: 32px; font-size: 12px; color: var(--ink3); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>관측소</h1>
+        <p>달멍의 오로라 예보 모델이 무엇을 예보했고 실제는 어땠는지, 모델이 언제 어떻게 바뀌었는지 기록합니다.</p>
+        <p class="meta" id="now"></p>
+        <p id="fake-note" hidden>가짜 자료입니다 — api(<code>/observatory</code>)가 준비되기 전 화면 확인용. 실제 기록이 아닙니다.</p>
+        <p id="load-fail" hidden>기록을 받지 못함 (<span id="load-fail-reason"></span>). 화면 모양은 <a href="?fake=1">가짜 자료로 보기</a>.</p>
+      </header>
+
+      <section id="model" aria-labelledby="h-model">
+        <h2 id="h-model">지금 모델</h2>
+        <p class="fail"></p>
+        <div class="body model-grid">
+          <div>
+            <div class="k">모델 버전</div>
+            <div class="v big" id="model-version">—</div>
+            <div class="sub" id="model-since"></div>
+          </div>
+          <div>
+            <div class="k">마지막 재학습</div>
+            <div class="v" id="retrain-last">—</div>
+          </div>
+          <div>
+            <div class="k">게이트 <span id="gate-when"></span></div>
+            <div class="v" id="gate-summary">—</div>
+            <ul id="gate-checks"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="chart" aria-labelledby="h-chart">
+        <h2 id="h-chart">예보와 실제 Kp · 최근 7일</h2>
+        <p class="fail"></p>
+        <div class="body">
+          <div class="legend" aria-hidden="true">
+            <span><span class="sw sw-actual"></span>실제 Kp</span>
+            <span><span class="sw sw-forecast"></span>모델 예보 (3시간 뒤)</span>
+          </div>
+          <div class="chart-wrap">
+            <svg id="chart-svg" role="img" aria-label="최근 7일 예보 Kp와 실제 Kp 선 그래프. 아래 표로도 볼 수 있음"></svg>
+            <div id="chart-tip" hidden></div>
+          </div>
+          <div class="chart-foot"><span id="chart-range"></span><span id="chart-mae"></span></div>
+          <details>
+            <summary>표로 보기</summary>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>블록 (KST)</th><th>예보</th><th>실제</th><th>정답</th></tr></thead>
+                <tbody id="series-table"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section id="retrains" aria-labelledby="h-retrains">
+        <h2 id="h-retrains">재학습 기록 · 매일 새 자료로</h2>
+        <p class="fail"></p>
+        <div class="body table-scroll">
+          <p class="empty" hidden>아직 기록 없음</p>
+          <table>
+            <thead><tr><th>시각 (KST)</th><th>결과</th><th>게이트</th><th></th></tr></thead>
+            <tbody id="retrain-table"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="events" aria-labelledby="h-events">
+        <h2 id="h-events">승격 · 롤백 기록</h2>
+        <p class="fail"></p>
+        <div class="body table-scroll">
+          <p class="empty" hidden>아직 기록 없음</p>
+          <table>
+            <thead><tr><th>시각 (KST)</th><th>일</th><th>모델</th><th>내용</th><th></th></tr></thead>
+            <tbody id="event-table"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer><a href="/">달멍으로 돌아가기</a></footer>
+    </main>
+    <script type="module" src="/src/observatory/page.js"></script>
+  </body>
+</html>

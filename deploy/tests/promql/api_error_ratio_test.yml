@@ -1,0 +1,53 @@
+# 운영 대시보드 'api 오류 비율' 칸의 식(#195, Codex 0c42e1d 지적 ③)을 promtool로 세 경우 확인한다.
+#   docker run --rm -v "$PWD/deploy/tests/promql:/t:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /t/api_error_ratio_test.yml
+# 식은 대시보드 JSON과 글자 그대로 같아야 한다(deploy/tests/test_ops_dashboard.py가 비교). stack_check.sh가 CI에서 돌린다.
+# 카운터는 1분마다 늘고, 10분 시점에서 5분 비율을 본다
+rule_files: []
+evaluation_interval: 1m
+
+tests:
+  # ① 정상 요청만(5xx 줄이 아직 한 번도 안 생김) → 0 (예전 식은 빈칸)
+  - interval: 1m
+    input_series:
+      - series: 'dalmeong_api_requests_total{route="/health",method="GET",code="2xx"}'
+        values: '0+3x20'
+    promql_expr_test:
+      - expr: (sum(rate(dalmeong_api_requests_total{code="5xx"}[5m])) or 0 * sum(rate(dalmeong_api_requests_total[5m]))) / (sum(rate(dalmeong_api_requests_total[5m])) > 0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  # ② 요청 없음 → 빈칸: 지표 줄이 아예 없을 때, 줄은 있지만 최근 5분에 요청이 없을 때(0÷0을 그리지 않음)
+  - interval: 1m
+    input_series:
+      - series: 'up{job="api"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: (sum(rate(dalmeong_api_requests_total{code="5xx"}[5m])) or 0 * sum(rate(dalmeong_api_requests_total[5m]))) / (sum(rate(dalmeong_api_requests_total[5m])) > 0)
+        eval_time: 10m
+        exp_samples: []
+  - interval: 1m
+    input_series:
+      - series: 'dalmeong_api_requests_total{route="/health",method="GET",code="2xx"}'
+        values: '0+3x3 9x16'
+      - series: 'dalmeong_api_requests_total{route="/forecast",method="GET",code="5xx"}'
+        values: '0+1x3 3x16'
+    promql_expr_test:
+      - expr: (sum(rate(dalmeong_api_requests_total{code="5xx"}[5m])) or 0 * sum(rate(dalmeong_api_requests_total[5m]))) / (sum(rate(dalmeong_api_requests_total[5m])) > 0)
+        eval_time: 15m
+        exp_samples: []
+
+  # ③ 5xx 발생: 정상 1분에 3번, 5xx 1분에 1번 → 1/4
+  - interval: 1m
+    input_series:
+      - series: 'dalmeong_api_requests_total{route="/health",method="GET",code="2xx"}'
+        values: '0+3x20'
+      - series: 'dalmeong_api_requests_total{route="/forecast",method="GET",code="5xx"}'
+        values: '0+1x20'
+    promql_expr_test:
+      - expr: (sum(rate(dalmeong_api_requests_total{code="5xx"}[5m])) or 0 * sum(rate(dalmeong_api_requests_total[5m]))) / (sum(rate(dalmeong_api_requests_total[5m])) > 0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.25

@@ -1,0 +1,61 @@
+# 되돌리기 (이슈 #24, 필수 ⑤, ARCHITECTURE 5-4·6-1·6-3). 사람이 Actions에서 버튼으로만 시작한다.
+# 모드: image(이전 release의 digest·compose 사본) / model(버킷의 옛 모델 버전) / reconcile(어긋난 상태 다시 맞추기)
+# main 대상 수동 실행만. ref가 main이 아니면 guard(검사 러너 ci)에서 바로 실패 → 서버 job은 시작하지 않는다.
+# 서버를 바꾸는 job은 deploy.yml과 같은 lightsail-state 그룹, 실행 중 취소 안 함. DB는 되돌리지 않는다.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "image = 프로그램 / model = 모델 / reconcile = 상태 다시 맞추기"
+        type: choice
+        options: [image, model, reconcile]
+        required: true
+      target:
+        description: "image: 되돌릴 v* 태그 / model: 모델 버전 / reconcile: 비우면 current.json"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 5
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 되돌리지 않음"; exit 1; }'
+      - name: 입력 형식
+        env: {MODE: "${{ inputs.mode }}", TARGET: "${{ inputs.target }}"}
+        run: |
+          case "$MODE" in
+            image) [[ "$TARGET" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "image 모드는 v* 태그가 필요: '$TARGET'"; exit 1; } ;;
+            model) [[ "$TARGET" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || { echo "model 모드는 모델 버전이 필요: '$TARGET'"; exit 1; } ;;
+            reconcile) [[ -z "$TARGET" || "$TARGET" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || { echo "버전 형식이 이상함: '$TARGET'"; exit 1; } ;;
+            *) echo "모드가 이상함: $MODE"; exit 1 ;;
+          esac
+          echo "모드=$MODE 대상=${TARGET:-(current.json)}"
+
+  rollback:
+    needs: guard
+    if: github.ref == 'refs/heads/main'  # GitHub 서버가 평가 — 검사 러너의 guard 결과만 믿지 않음
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 20
+    permissions: {contents: read, packages: read}
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: GHCR 로그인 (토큰은 stdin, image 모드의 pull)
+        env: {TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: 되돌리기 → 서비스별 확인 → 실패하면 원래대로
+        env: {MODE: "${{ inputs.mode }}", TARGET: "${{ inputs.target }}"}
+        run: deploy/rollback.sh "$MODE" "$TARGET"
+      - name: 로그아웃
+        if: always()
+        run: docker logout ghcr.io

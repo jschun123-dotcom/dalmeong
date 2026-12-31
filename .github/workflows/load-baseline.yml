@@ -1,0 +1,66 @@
+# 동시 사용자별 병목 측정 (#332, direction W1). 운영과 같은 compose 묶음을 검사 러너 안에서 띄우고
+# 가짜 사용자 10·30·100…명으로 서비스별 CPU·메모리, 응답 지연, room 전달 지연, 전송량, DB 시간을 잰다.
+# 운영 서버·운영 러너·비밀값을 쓰지 않는다(direction 6절: 운영 서버 부하 시험 금지). 결과는 실행 요약 표 + 아티팩트 baseline.
+# 시작: 수동 실행, 또는 measure/** 브랜치 push(병합 전 PR 코드로 재 볼 때). PR마다 돌지 않는다 — 러너를 약 20분 잡으므로.
+name: load-baseline
+run-name: "병목 측정 ${{ inputs.steps || '10,30,100' }}명 · ${{ github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "사용자 수 단계(쉼표, 1~300). room 정원(30)을 넘는 사람은 'room full' 거절을 15초마다 다시 두드림"
+        default: "10,30,100"
+      hold:
+        description: "단계마다 머무는 초(30~600)"
+        default: "120"
+  push:
+    branches: ["measure/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-baseline
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 45
+    steps:
+      - name: 입력 형식
+        env: {STEPS: "${{ inputs.steps || '10,30,100' }}", HOLD: "${{ inputs.hold || '120' }}"}
+        run: |
+          [[ "$STEPS" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "단계는 쉼표로 나눈 숫자: '$STEPS'"; exit 1; }
+          for n in ${STEPS//,/ }; do (( n >= 1 && n <= 300 )) || { echo "사용자 수는 1~300: $n"; exit 1; }; done
+          [[ "$HOLD" =~ ^[0-9]+$ ]] && (( HOLD >= 30 && HOLD <= 600 )) || { echo "머무는 초는 30~600: '$HOLD'"; exit 1; }
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked
+      - name: 이미지 빌드(ci.yml images와 같음)
+        run: |
+          docker build -t dalmeong-web:load web/
+          docker build -f room/Dockerfile -t dalmeong-room:load .
+          docker build -f api/Dockerfile -t dalmeong-api:load .
+          docker build -f collector/Dockerfile -t dalmeong-collector:load .
+      - name: 측정 스택 → 가짜 사용자 단계별 측정 → 스택 지움
+        env: {STEPS: "${{ inputs.steps || '10,30,100' }}", HOLD: "${{ inputs.hold || '120' }}"}
+        run: |
+          deploy/load_stack.sh dalmeong-web:load dalmeong-room:load dalmeong-api:load dalmeong-collector:load \
+            --steps "$STEPS" --hold "$HOLD" --out baseline.json > baseline.log 2>&1 || { tail -n 80 baseline.log; exit 1; }
+          tail -n 60 baseline.log
+          uv run python -c 'import json; from scripts.load.baseline import render; print(render(json.load(open("baseline.json", encoding="utf-8"))))' >> "$GITHUB_STEP_SUMMARY"
+      - name: 측정 뒤 남은 것 없음 확인(임시 파일·컨테이너·볼륨)
+        if: always()
+        run: |
+          left=0
+          for f in deploy/.env.load deploy/music/load-probe.ogg deploy/music/borodin_notturno_musopen.ogg; do [ ! -e "$f" ] || { echo "남음: $f"; left=1; }; done
+          for d in "${TMPDIR:-/tmp}"/dalmeong-load-photos.*; do [ ! -e "$d" ] || { echo "남음: $d"; left=1; }; done
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=dalmeong-load)" ] || { echo "남음: 컨테이너"; left=1; }
+          [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=dalmeong-load)" ] || { echo "남음: 볼륨"; left=1; }
+          [ "$left" = 0 ] && echo "임시 파일·컨테이너·볼륨 모두 지워짐"
+          exit "$left"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: baseline, path: "baseline.json\nbaseline.log"}

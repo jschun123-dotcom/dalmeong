@@ -1,0 +1,15 @@
+{
+  "_": "#195 운영 화면 상태등·큰 숫자·오늘 흐름이 /grafana/api/ds/query로 직접 묻는 식. prom = Prometheus 즉시 값, db = PostgreSQL(grafana_reader 읽기 전용) 표. CI stack_check가 하나씩 돌려 오류가 없는지 본다",
+  "services": { "ds": "prom", "expr": "up{job=~\"api|room|node|prometheus\"}" },
+  "collectLag": { "ds": "prom", "expr": "(time() - dalmeong_collector_last_success_timestamp_seconds) / 60" },
+  "clients": { "ds": "prom", "expr": "sum(dalmeong_room_clients)" },
+  "versions": { "ds": "prom", "expr": "dalmeong_api_info" },
+  "disk": { "ds": "prom", "expr": "1 - node_filesystem_avail_bytes{mountpoint=\"/rootdisk\"} / node_filesystem_size_bytes{mountpoint=\"/rootdisk\"}" },
+  "diskWeek": { "ds": "prom", "expr": "predict_linear(node_filesystem_avail_bytes{mountpoint=\"/rootdisk\"}[3d], 7 * 86400)" },
+  "forecast": { "ds": "db", "sql": "SELECT issued_at, status FROM predictions ORDER BY issued_at DESC LIMIT 1" },
+  "reverts": { "ds": "db", "sql": "SELECT at, to_version FROM model_events WHERE kind = 'auto_revert' AND at > now() - interval '24 hours' ORDER BY at DESC LIMIT 1" },
+  "lastRun": { "ds": "db", "sql": "SELECT at, mode, outcome, candidate_version, new_blocks FROM model_runs ORDER BY at DESC LIMIT 1" },
+  "todayCollect": { "ds": "db", "sql": "SELECT count(*) FILTER (WHERE ok) AS ok, count(*) FILTER (WHERE NOT ok) AS fail, max(finished_at) AS last FROM collector_runs WHERE finished_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'" },
+  "todayRun": { "ds": "db", "sql": "SELECT at, mode, outcome, candidate_version, new_blocks FROM model_runs WHERE at >= date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' ORDER BY at DESC LIMIT 1" },
+  "todayEvent": { "ds": "db", "sql": "SELECT at, kind, ok, from_version, to_version FROM model_events WHERE at >= date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' ORDER BY at DESC LIMIT 1" }
+}

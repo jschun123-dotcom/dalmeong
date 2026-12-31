@@ -1,0 +1,247 @@
+# 모델 자동화 (이슈 #23, 필수 ③④, ARCHITECTURE 5·5-2·5-3·5-4·5-5). 사람 버튼 없이 매일 돈다.
+# 시작: 매일 정기 실행(schedule, main) / main 대상 수동 실행(retrain 또는 bootstrap). ref가 main이 아니면 guard에서 바로 실패.
+# 순서: guard(검사 러너 ci, 판정만·쓰기 권한 없음) → [bootstrap: base(운영 러너) #16 스크립트로 기반 묶음 만들기·해시 확인]
+#       → export(self-hosted) 상태 일치 → 기반 묶음 확인(bootstrap: 없으면 올리고 다시 받아 해시 확인) → 운영 모델·DB 스냅샷
+#       → train(운영 러너) DB 복원 → live.csv → 새 표본 4블록 → 학습 → 같은 시험 행 평가 → 게이트(training/gate.py 그대로)
+#                       → 실제 api 이미지에 후보를 붙여 parity → model.json(해시)
+#       → promote(self-hosted) 5-4 순서로 승격, 실패하면 되돌림 → record(self-hosted) 버킷 retrain/history.jsonl
+#       → alert(운영 러너) 게이트 3일 연속 불합격이면 이슈
+# 운영 러너 job은 모두 job if에 github.ref == main(GitHub 서버가 평가 — 검사 러너의 guard 결과만 믿지 않음).
+# 서버를 만지는 job(export·promote·record)은 deploy·rollback과 같은 lightsail-state 그룹, 실행 중 취소 안 함.
+# 게이트·parity 불합격은 '정상 결과'(운영 모델 유지·기록)라 실행은 초록, 결과는 실행 요약에 적는다. 승격 실패는 빨강.
+name: model
+
+on:
+  schedule:
+    - cron: "40 18 * * *"  # 매일 03:40 KST. 3시간 블록(00·03시 UTC 정답)이 들어온 뒤
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "retrain = 일반 재학습 / bootstrap = 처음 한 번(기반 묶음만으로 첫 모델, ARCH 5-5)"
+        type: choice
+        options: [retrain, bootstrap]
+        default: retrain
+
+permissions:
+  contents: read
+
+env:
+  MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'retrain' }}
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 5
+    steps:
+      - name: main 대상만 (ARCH 6-1, AGENTS 보안)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 학습·승격하지 않음"; exit 1; }'
+      - name: 모드
+        run: 'case "$MODE" in retrain|bootstrap) echo "모드=$MODE" ;; *) echo "모드가 이상함: $MODE"; exit 1 ;; esac'
+
+  base:
+    needs: guard
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked --group train
+      - name: 기반 묶음 만들기 (#16 스크립트, 해시가 training/base_manifest.json과 다르면 실패)
+        run: |
+          uv run --group train python -m training.fetch_base incoming/base_raw
+          uv run --group train python -m training.build_base incoming/base_raw base-built --expect training/base_manifest.json
+      - uses: actions/upload-artifact@v7
+        with: {name: base-built, path: base-built/features_targets.csv, retention-days: 3}
+
+  export:
+    needs: [guard, base]
+    if: always() && needs.guard.result == 'success' && needs.base.result != 'failure' && needs.base.result != 'cancelled' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 15
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    outputs:
+      skip: ${{ steps.out.outputs.skip }}
+      pointer: ${{ steps.out.outputs.pointer }}
+      api_image: ${{ steps.out.outputs.api_image }}
+      version: ${{ steps.out.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: needs.base.result == 'success'
+        with: {name: base-built, path: base-built}
+      - name: 상태 일치 → 기반 묶음 확인(bootstrap은 없으면 올림) → 운영 모델·DB 스냅샷 → 버킷 datasets/<버전>/ 보존
+        env: {RUN_NUMBER: "${{ github.run_number }}", RUN_ATTEMPT: "${{ github.run_attempt }}"}
+        run: |
+          rm -rf export
+          export VERSION="$(date -u +%F)-r$RUN_NUMBER-$RUN_ATTEMPT"
+          if [ "$MODE" = bootstrap ]; then deploy/model_export.sh bootstrap export base-built
+          else deploy/model_export.sh retrain export; fi
+      - id: out
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          e = json.load(open("export/export.json"))
+          print(f"version={e['version']}")
+          print(f"skip={e['skip'] or ''}")
+          print(f"pointer={e['pointer']}")
+          print(f"api_image={e['api_image'] or ''}")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: steps.out.outputs.skip == ''
+        with: {name: export, path: export/, retention-days: 3}
+
+  train:
+    needs: export
+    # always(): base(bootstrap 때만)가 skipped여도 끌려 건너뛰지 않게(#282). 상태 함수가 없으면 조상 skipped에 이 job도 skipped
+    if: always() && needs.export.result == 'success' && needs.export.outputs.skip == '' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 30
+    permissions: {contents: read, packages: read}
+    services:
+      postgres:
+        image: postgres:18.1-alpine  # 서버와 같은 판(pg_dump 형식)
+        env:
+          POSTGRES_PASSWORD: ci-only  # 이 job 안에서만 쓰고 사라지는 복원용 DB (비밀값 아님)
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 15
+    outputs:
+      outcome: ${{ steps.result.outputs.outcome }}
+      version: ${{ steps.result.outputs.version }}
+    env:
+      DB_URL: postgresql://postgres:ci-only@localhost:5432/postgres
+      API_IMAGE: ${{ needs.export.outputs.api_image }}
+      VERSION: ${{ needs.export.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked --group train
+      - uses: actions/download-artifact@v8
+        with: {name: export, path: export}
+      - name: DB 스냅샷 복원 → live.csv (retrain)
+        if: env.MODE == 'retrain'
+        run: |
+          docker run --rm --network host -e PGPASSWORD=ci-only -v "$PWD/export:/x:ro" postgres:18.1-alpine \
+            pg_restore -h 127.0.0.1 -U postgres -d postgres --no-owner --no-privileges --exit-on-error /x/db.dump  # 학습용 임시 DB: 소유자·권한(대시보드 읽기 역할 GRANT, #284) 복원 안 함
+          uv run --group train python -m training.export "$DB_URL" live
+      - name: GHCR 로그인 (토큰은 stdin, parity에 쓸 api 이미지)
+        env: {TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: 학습 → 평가 → 게이트 → parity(실제 api 이미지) → model.json
+        run: |
+          args=(--base export/base/features_targets.csv --version "$VERSION" --out out --api-image "$API_IMAGE")
+          if [ "$MODE" = retrain ]; then args+=(--live live/live.csv --current export/current); fi
+          OMP_NUM_THREADS=4 uv run --group train python -m training.retrain "${args[@]}"
+      - name: 실패해도 결과를 남김(DB 복원·학습·평가 예외 → outcome=error, record job이 기록)
+        if: failure()
+        run: |
+          mkdir -p out
+          [ -f out/result.json ] || python3 - <<'PY'
+          import json, os
+          json.dump({"outcome": "error", "version": os.environ["VERSION"], "first_model": os.environ["MODE"] == "bootstrap",
+                     "error": "train job의 앞 단계(DB 복원·live.csv·학습·평가 중 하나)가 실패 — 실행 로그 참고"},
+                    open("out/result.json", "w"), ensure_ascii=False, indent=1)
+          PY
+          cat out/result.json
+      - id: result
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          r = json.load(open("out/result.json"))
+          print(f"outcome={r['outcome']}")
+          print(f"version={r['version']}")
+          PY
+      - name: 실행 요약
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("out/result.json"))
+          g = r.get("gate") or {}
+          print(f"### 재학습 결과: `{r['outcome']}`\n")
+          print(f"- 후보 버전: `{r['version']}` · 운영 모델: `{r.get('current_version')}` · 첫 모델: {r['first_model']}")
+          if "new_blocks" in r: print(f"- 새 표본(완전한 블록): {r['new_blocks']}개 (4개 이상이어야 학습)")
+          for c in (g.get("detail") or {}).get("checks", []): print(f"- {c['id']}: {'통과' if c['pass'] else '불합격'} — {c['reason']}")
+          if g.get("reason"): print(f"- 게이트: {g['reason']}")
+          p = r.get("parity")
+          if p: print(f"- parity: {'통과' if p.get('passed') else '불합격'} (행 {p.get('rows')}, api {p.get('api')}) {p.get('reason') or ''}")
+          PY
+          cat out/result.json
+      - name: 아티팩트로 묶기(후보 + 학습에 쓴 live) — 실패해도
+        if: always()
+        run: |
+          mkdir -p cand && cp -r out/. cand/
+          if [ -d live ]; then cp -r live cand/live; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: candidate, path: cand/, retention-days: 14}
+      - name: 로그아웃
+        if: always()
+        run: docker logout ghcr.io
+
+  promote:
+    needs: [export, train]
+    # always() + train 성공 명시(#282): 예전 암묵 success()가 하던 'train 실패면 승격 안 함'은 그대로
+    if: always() && needs.train.result == 'success' && needs.train.outputs.outcome == 'promotable' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 15
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: candidate, path: cand}
+      - name: 승격(5-4) → 확인 → current.json, 실패하면 되돌림
+        env: {POINTER: "${{ needs.export.outputs.pointer }}"}
+        run: deploy/promote.sh cand "$POINTER"
+
+  record:
+    needs: [export, train, promote]
+    # train이 실패해도(outcome=error) 기록·자료 보존. export가 건너뛴 날(bootstrap 전)·train이 시작도 못 한 날은 없음
+    if: always() && needs.export.result == 'success' && needs.export.outputs.skip == '' && (needs.train.result == 'success' || needs.train.result == 'failure') && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    outputs:
+      streak: ${{ steps.rec.outputs.streak }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: candidate, path: cand}
+      - id: rec
+        name: 버킷 datasets/<버전>/에 학습 자료 보존 + retrain/history.jsonl에 기록, 게이트 연속 불합격 일수
+        env: {PROMOTE: "${{ needs.promote.result }}"}
+        run: |
+          case "$PROMOTE" in success|skipped) p="$PROMOTE" ;; *) p=failure ;; esac
+          deploy/model_record.sh cand "$MODE" "$p" | tee record.log
+          echo "streak=$(tail -1 record.log)" >> "$GITHUB_OUTPUT"
+
+  alert:
+    needs: record
+    if: always() && needs.record.result == 'success' && fromJSON(needs.record.outputs.streak) >= 3 && github.ref == 'refs/heads/main' # always(): #282
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    permissions: {contents: read, issues: write}
+    steps:
+      - name: 게이트 3일 연속 불합격 → 이슈(열린 같은 이슈가 있으면 댓글)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          STREAK: ${{ needs.record.outputs.streak }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="재학습이 게이트에서 연속으로 막힘(자동)"
+          body="재학습이 **${STREAK}일 연속 게이트에서** 막혔습니다. 운영 모델은 그대로입니다(승격 안 함).
+          - 이번 실행: $RUN_URL (실행 요약에 G1~G3 결과)
+          - 기록: 버킷 retrain/history.jsonl · 판정 규칙: training/history.py (#23)
+          - 새 표본 부족·게이트 오류·실행 누락은 세지 않습니다."
+          n="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"
+          else gh issue create --title "$title" --body "$body" --label model; fi

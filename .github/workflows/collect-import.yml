@@ -1,0 +1,45 @@
+# 임시 수집기(euclid) 자료를 서버 DB로 옮기기 (이슈 #128). 사람·총괄이 Actions에서 버튼으로(다시 눌러도 중복 없음).
+# euclid가 scripts/collect_bundle.sh로 만든 묶음(사전 릴리스 자산) → 서버 DB observations·labels. 서비스는 바꾸지 않고 행만 더한다.
+# 선행 조건: #128이 들어간 v* 태그를 먼저 배포(배포된 collector 이미지로 실행 — 없으면 스크립트가 분명한 오류로 멈춤).
+# main 대상 수동 실행만. ref가 main이 아니면 guard(검사 러너)에서 바로 실패 → 서버 job은 시작하지 않는다(ARCH 6-1).
+name: collect-import
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "묶음을 올린 릴리스 태그(data-로 시작)"
+        required: true
+      sha256:
+        description: "collect_bundle.sh가 출력한 묶음 sha256"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]  # 판정은 검사 러너(#278)
+    timeout-minutes: 5
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 실행하지 않음"; exit 1; }'
+
+  import:
+    needs: guard
+    if: github.ref == 'refs/heads/main'  # guard가 이미 막지만 한 번 더
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 30
+    permissions: {contents: read}  # 릴리스 자산 읽기
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: 릴리스 묶음 → DB observations·labels (입력은 env, 토큰은 stdin으로만)
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA256: ${{ inputs.sha256 }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$TOKEN" | deploy/collect_import.sh

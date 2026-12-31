@@ -1,0 +1,337 @@
+<!doctype html>
+<!--
+  달멍 관측소 운영 화면 (#195, #310 개편: 카드·큰 글자, 모델 칸 넷. #323 칸별 설명 삭제. #325 은하수 바탕).
+  위에서 아래로: 상태등 넷(서비스·수집·예보·배포) → 지금(접속 인원·배포 버전·디스크) → 오늘 흐름
+  → 모델 넷(지금 모델·재학습 실행마다·승격·롤백 시간선·예보 Kp 대 실제 Kp) → 그래프 여섯(Grafana d-solo).
+  상태등·숫자·흐름은 ops.js가 /grafana/api/ds/query(같은 도메인, Grafana 로그인 쿠키)로 queries.json 식을 30초마다 묻는다.
+  모델 칸은 공개 /api/observatory(contracts-1A 15절)를 읽는다 — Grafana에 DB를 새로 잇지 않음.
+  그래프 칸의 data-panel = dalmeong-ops.json 패널 id.
+  경고 색(초록·노랑·빨강)은 운영 화면 관례 그대로. 남색·하늘색은 게임 설정 창(web/index.html)과 같은 색.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>달멍 관측소 운영</title>
+<style>
+  :root {
+    --card: rgba(2, 4, 10, .55); --line: rgba(159, 211, 255, .16);
+    --ink: #e7ecf3; --soft: #aebbcc; --mute: #8fa3ba; --sky: #9fd3ff;
+    --ok: #4fbf83; --warn: #e2b24f; --bad: #e0604f; --unknown: #5e6470;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--ink);
+    background: #02040a;
+    font: 17px/1.55 system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 은하수 바탕(#325, #311 이전 바탕 되살림): 어둡게 눌러 글자 대비 유지, 카드는 반투명 */
+  .sky {
+    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: url("/sky/milkyway_2020_gal_2048.jpg") center 42% / cover no-repeat;
+    filter: brightness(.32) saturate(.7);
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 24px clamp(16px, 3vw, 40px) 40px; }
+  a { color: var(--sky); }
+  :focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
+
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .when { color: var(--mute); font-size: 15px; margin-left: 12px; font-weight: 400; }
+  body.stale .card b { opacity: .45; } /* 조회 실패: 큰 숫자는 지난 값(흐리게) */
+  .range { display: flex; gap: 4px; align-items: center; font-size: 15px; }
+  .range button, .range a {
+    font: inherit; color: var(--soft); background: none; border: 1px solid transparent; border-radius: 8px;
+    padding: 6px 12px; cursor: pointer; text-decoration: none;
+  }
+  .range button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--card); }
+
+  h2.sec { margin: 34px 0 12px; font-size: 15px; font-weight: 600; color: var(--sky); letter-spacing: .04em; }
+  .grid { display: grid; gap: 16px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .card { display: flex; flex-direction: column; padding: 18px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+  .card h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--soft); display: flex; gap: 10px; align-items: center; }
+  .card b { display: block; font-size: clamp(26px, 2.6vw, 38px); font-weight: 300; line-height: 1.15; overflow-wrap: anywhere; }
+  .card .detail { display: block; margin-top: 4px; font-size: 15px; color: var(--mute); min-height: 1.5em; }
+
+  .lamp { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--unknown); }
+  .lamp[data-level="ok"] { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .lamp[data-level="warn"] { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+  .lamp[data-level="bad"] { background: var(--bad); box-shadow: 0 0 12px var(--bad); }
+  .lamp[data-level="idle"] { background: transparent; border: 1.5px solid var(--mute); box-shadow: none; }
+
+  /* 오늘 흐름: 순서가 있는 네 단계 */
+  .flow ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .flow li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; }
+  .flow li strong { font-size: 17px; }
+  .flow li .text { grid-column: 2; font-size: 16px; }
+  .flow li small { grid-column: 2; font-size: 14px; color: var(--mute); }
+
+  /* 모델 칸 */
+  .rows { list-style: none; margin: 8px 0 0; padding: 0; font-size: 15px; }
+  .rows li { display: grid; grid-template-columns: auto 7.5em 6.5em 1fr; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+  .rows li:first-child { border-top: 0; }
+  .rows .lamp { width: 10px; height: 10px; box-shadow: none; }
+  .rows small { color: var(--mute); }
+  .timeline { position: relative; height: 34px; margin: 10px 4px 2px; }
+  .timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 2px; background: var(--line); }
+  .timeline .lamp { position: absolute; top: 10px; width: 14px; height: 14px; margin-left: -7px; }
+  .tl-ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--mute); }
+  svg.kp { width: 100%; height: auto; aspect-ratio: 600 / 180; margin-top: 8px; overflow: visible; }
+  svg.kp .grid-line { stroke: var(--line); stroke-width: 1; }
+  svg.kp .axis { fill: var(--mute); font-size: 11px; }
+  svg.kp .f { fill: none; stroke: var(--sky); stroke-width: 2; }
+  svg.kp .a { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: .85; }
+  .legend { display: flex; gap: 16px; font-size: 14px; color: var(--soft); }
+  .legend i { display: inline-block; width: 18px; height: 2px; vertical-align: middle; margin-right: 6px; }
+
+  /* 그래프 */
+  .graph iframe { flex: 1; width: 100%; min-height: 220px; border: 0; background: transparent; }
+
+  .login { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--warn); border-radius: 10px; font-size: 16px; background: var(--card); }
+  .login[hidden] { display: none; }
+
+  @media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 700px) {
+    .g4, .g3, .g2 { grid-template-columns: 1fr; }
+    .flow ol { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="sky"></div>
+<div class="wrap">
+<header>
+  <h1>달멍 관측소 운영<span class="when" id="when">읽는 중</span></h1>
+  <div class="range" role="group" aria-label="그래프 시간 범위">
+    <button type="button" data-from="now-15m">15분</button>
+    <button type="button" data-from="now-6h">6시간</button>
+    <button type="button" data-from="now-7d">7일</button>
+    <a href="/grafana/d/dalmeong-ops" target="_blank" rel="noopener">Grafana</a>
+  </div>
+</header>
+
+<p class="login" id="login" hidden>Grafana 로그인이 필요합니다. <a href="/grafana/login" target="_blank" rel="noopener">Grafana에 로그인</a>한 뒤 이 화면을 새로 고치세요.</p>
+
+<h2 class="sec">상태</h2>
+<section class="grid g4" aria-label="상태">
+  <div class="card light" data-light="service"><h3><span class="lamp"></span>서비스</h3><strong>–</strong><small class="detail"></small></div>
+  <div class="card light" data-light="collect"><h3><span class="lamp"></span>관측 수집</h3><strong>–</strong><small class="detail"></small></div>
+  <div class="card light" data-light="forecast"><h3><span class="lamp"></span>예보</h3><strong>–</strong><small class="detail"></small></div>
+  <div class="card light" data-light="deploy"><h3><span class="lamp"></span>배포</h3><strong>–</strong><small class="detail"></small></div>
+</section>
+
+<h2 class="sec">지금</h2>
+<section class="grid g3" aria-label="지금">
+  <div class="card"><h3>접속 인원</h3><b data-num="clients">–</b></div>
+  <div class="card"><h3>배포 버전</h3><b data-num="app">–</b></div>
+  <div class="card light" id="disk"><h3><span class="lamp"></span>디스크</h3><strong>–</strong><small class="detail"></small></div>
+</section>
+
+<h2 class="sec">오늘 흐름</h2>
+<section class="card flow" aria-label="오늘 흐름">
+  <ol id="flow"></ol>
+</section>
+
+<h2 class="sec">모델</h2>
+<section class="grid g2" aria-label="모델">
+  <div class="card" data-model="modelNow"><h3><span class="lamp"></span>지금 모델</h3><b>–</b><small class="detail"></small></div>
+  <div class="card" data-model="retrain"><h3><span class="lamp"></span>재학습 기록</h3><b>–</b><small class="detail"></small><ul class="rows" id="retrain-rows"></ul></div>
+  <div class="card" data-model="events"><h3><span class="lamp"></span>승격·롤백 시점 <small>7일</small></h3><b>–</b><small class="detail"></small>
+    <div class="timeline" id="timeline"></div><div class="tl-ends"><span>7일 전</span><span>지금</span></div><ul class="rows" id="event-rows"></ul></div>
+  <div class="card" data-model="kp"><h3><span class="lamp"></span>예보 Kp 대 실제 Kp <small>7일</small></h3><b>–</b><small class="detail"></small>
+    <svg class="kp" id="kp" viewBox="0 0 600 180" role="img" aria-label="예보 Kp와 실제 Kp 7일 그래프"></svg>
+    <div class="legend"><span><i style="background:var(--sky)"></i>예보 Kp</span><span><i style="background:var(--ink)"></i>실제 Kp</span></div></div>
+</section>
+
+<h2 class="sec">서버 그래프</h2>
+<section class="grid g3" aria-label="그래프">
+  <!-- data-panel = 대시보드 JSON 패널 id. data-from 있는 칸은 시간 단추를 따르지 않음 -->
+  <div class="card graph" data-panel="4"><h3>응답 시간 <small>api p95</small></h3></div>
+  <div class="card graph" data-panel="5"><h3>오류율 <small>api 5xx</small></h3></div>
+  <div class="card graph" data-panel="8" data-from="now-30d"><h3>예보 오차 <small>30일</small></h3></div>
+  <div class="card graph" data-panel="3"><h3>수집 지연 <small>바퀴별</small></h3></div>
+  <div class="card graph" data-panel="6"><h3>CPU</h3></div>
+  <div class="card graph" data-panel="9"><h3>메모리 <small>스왑 포함</small></h3></div>
+</section>
+</div>
+
+<script type="module">
+  import { OBSERVATORY_TIMEOUT_MS, OBSERVATORY_URL, bigNumbers, clock, collectLight, combineResponses, createQueryRunner, deployLight, diskLine, dsQueryBodies, failureView, forecastLight, kpPath, modelView, serviceLight, todayFlow } from './ops.js';
+
+  // ── 그래프 칸: Grafana 패널 끼우기(같은 도메인이라 패널 바탕을 투명하게 — 안 되면 Grafana 어두운 바탕 그대로) ──
+  const DASH = '/grafana/d-solo/dalmeong-ops/dalmeong';
+  const CLEAR = 'html,body,#reactRoot,.main-view,.page-wrapper,[class*="panel-solo"],[class*="Solo"]{background:transparent!important}';
+  let from = 'now-6h';
+  try { from = localStorage.getItem('ops-from') || from; } catch (e) { /* 저장 안 되면 기본값 */ }
+  function src(cell) {
+    const q = new URLSearchParams({ orgId: '1', panelId: cell.dataset.panel, theme: 'dark', from: cell.dataset.from || from, to: 'now', refresh: '30s' });
+    return `${DASH}?${q}`;
+  }
+  function clearBackground(frame) {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || doc.getElementById('ops-clear')) return;
+      const s = doc.createElement('style'); s.id = 'ops-clear'; s.textContent = CLEAR; doc.head.appendChild(s);
+    } catch (e) { /* 다른 출처면 그대로 */ }
+  }
+  function renderGraphs() {
+    for (const cell of document.querySelectorAll('.graph')) {
+      let frame = cell.querySelector('iframe');
+      if (!frame) {
+        frame = document.createElement('iframe');
+        frame.loading = 'lazy';
+        frame.title = cell.querySelector('h3').firstChild.textContent.trim();
+        frame.addEventListener('load', () => clearBackground(frame));
+        cell.appendChild(frame);
+      }
+      const next = src(cell);
+      if (frame.getAttribute('src') !== next) frame.src = next;
+    }
+    for (const b of document.querySelectorAll('.range button')) b.setAttribute('aria-pressed', String(b.dataset.from === from));
+  }
+  document.querySelector('.range').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-from]');
+    if (!b) return;
+    from = b.dataset.from;
+    try { localStorage.setItem('ops-from', from); } catch (err) { /* 무시 */ }
+    renderGraphs();
+  });
+  renderGraphs();
+
+  // ── 모델 칸 넷: /api/observatory(공개, 같은 도메인) — 못 받으면 칸마다 '자료 없음' ──
+  const obsRunner = createQueryRunner((u, i) => fetch(u, i), OBSERVATORY_TIMEOUT_MS);
+  const SVG = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs) { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
+  function drawModel(v) {
+    for (const el of document.querySelectorAll('[data-model]')) {
+      const c = v[el.dataset.model];
+      el.querySelector('.lamp').dataset.level = c.level;
+      el.querySelector('b').textContent = c.big;
+      el.querySelector('.detail').textContent = c.detail;
+    }
+    document.getElementById('retrain-rows').replaceChildren(...v.retrain.list.map((r) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="lamp"></span><span></span><small></small><span></span>';
+      li.querySelector('.lamp').dataset.level = r.level;
+      li.children[1].textContent = r.name;
+      li.children[2].textContent = r.at;
+      li.children[3].textContent = r.why; // 결과 까닭·RMSE(retrainLine)
+      return li;
+    }));
+    document.getElementById('event-rows').replaceChildren(...v.events.recent.map((e) => { // 최근 변경 기록(PR #311 Codex 2/2)
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="lamp"></span><span></span><small></small><span></span>';
+      li.querySelector('.lamp').dataset.level = e.level;
+      li.children[1].textContent = e.name;
+      li.children[2].textContent = e.at;
+      li.children[3].textContent = e.text;
+      return li;
+    }));
+    document.getElementById('timeline').replaceChildren(...v.events.list.filter((e) => e.pos != null).map((e) => {
+      const dot = document.createElement('span');
+      dot.className = 'lamp';
+      dot.dataset.level = e.level;
+      dot.style.left = `${(e.pos * 100).toFixed(2)}%`;
+      dot.title = `${e.name} ${e.text} · ${e.at}`;
+      return dot;
+    }));
+    const svg = document.getElementById('kp');
+    const W = 600, H = 180;
+    const kids = [];
+    for (const k of [0, 3, 6, 9]) {
+      const y = H - k / 9 * H;
+      kids.push(svgEl('line', { class: 'grid-line', x1: 0, x2: W, y1: y, y2: y }));
+      const t = svgEl('text', { class: 'axis', x: -4, y: y + 4, 'text-anchor': 'end' }); t.textContent = String(k); kids.push(t);
+    }
+    if (v.kp.forecast.length) {
+      kids.push(svgEl('path', { class: 'a', d: kpPath(v.kp.actual, W, H), 'vector-effect': 'non-scaling-stroke' }));
+      kids.push(svgEl('path', { class: 'f', d: kpPath(v.kp.forecast, W, H), 'vector-effect': 'non-scaling-stroke' }));
+    }
+    svg.replaceChildren(...kids);
+  }
+  async function refreshModel() {
+    if (document.hidden) return;
+    let json = null;
+    try {
+      const r = await obsRunner(OBSERVATORY_URL, { credentials: 'same-origin' });
+      if (r.status === 200) json = r.json;
+    } catch { /* 끊김·시간 초과 = 자료 없음 */ }
+    drawModel(modelView(json));
+  }
+  drawModel(modelView(null));
+  refreshModel();
+  setInterval(refreshModel, 60_000);
+  document.addEventListener('visibilitychange', refreshModel);
+
+  // ── 상태등·숫자·오늘 흐름: 30초마다(화면이 보일 때만) ──
+  const fill = (el, l) => {
+    el.querySelector('.lamp').dataset.level = l.level;
+    el.querySelector('strong, .text').textContent = l.text;
+    el.querySelector('small').textContent = l.detail;
+  };
+  let queries = null;
+  let lastOkAt = null; // 마지막으로 잘 읽은 시각
+  // 데이터 원본마다 실행기 하나(10초 제한, 새 조회는 같은 원본의 앞 조회를 끊음 — PR #261 검토 ①·세 번째 검토 ①)
+  const runners = { prom: createQueryRunner((u, i) => fetch(u, i)), db: createQueryRunner((u, i) => fetch(u, i)) };
+  const flowItem = (s) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="lamp"></span><strong></strong><span class="text"></span><small></small>';
+    li.querySelector('.lamp').dataset.level = s.level;
+    li.querySelector('strong').textContent = s.name;
+    li.querySelector('.text').textContent = s.text;
+    li.querySelector('small').textContent = clock(s.at);
+    return li;
+  };
+  async function refresh() {
+    if (document.hidden) return;
+    try {
+      queries ??= await (await fetch('./queries.json', { cache: 'no-cache' })).json();
+      // Grafana는 한 요청 안의 식이 같은 데이터 원본이어야 함 → Prometheus·DB를 따로 묻고 합침
+      const parts = await Promise.all(dsQueryBodies(queries, Date.now()).map(async ({ ds, refIds, body }) => {
+        try {
+          const { status, json } = await runners[ds]('/grafana/api/ds/query', {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return { refIds, status, json };
+        } catch { return { refIds, status: 0, json: null }; } // 끊김·시간 초과 = 그 원본만 실패
+      }));
+      const { kind, results: res } = combineResponses(parts);
+      document.getElementById('login').hidden = kind !== 'login';
+      if (kind === 'fail') throw new Error('grafana 조회 실패'); // 모든 원본 실패 = 모두 회색(아래)
+      // 원본 하나만 실패하거나 식 하나가 틀려도 나머지는 그림 — 그 칸만 회색(PR #261 검토 ②)
+      const now = Date.now();
+      const L = (k) => document.querySelector(`[data-light="${k}"]`);
+      fill(L('service'), serviceLight(res.services));
+      fill(L('collect'), collectLight(res.collectLag));
+      fill(L('forecast'), forecastLight(res.forecast, now));
+      fill(L('deploy'), deployLight(res.reverts));
+      const n = bigNumbers(res);
+      for (const el of document.querySelectorAll('[data-num]')) el.textContent = n[el.dataset.num];
+      document.getElementById('flow').replaceChildren(...todayFlow(res).map(flowItem));
+      fill(document.getElementById('disk'), diskLine(res));
+      document.getElementById('when').textContent = `${clock(now)} 기준`;
+      lastOkAt = now;
+      document.body.classList.remove('stale');
+    } catch (e) {
+      // 지난 초록불이 지금 상태처럼 남지 않게 모두 회색 + 마지막 확인 시각(Codex e392c36 지적 3)
+      const v = failureView(lastOkAt);
+      for (const [k, l] of Object.entries(v.lights)) fill(document.querySelector(`[data-light="${k}"]`), l);
+      document.getElementById('flow').replaceChildren(...v.flow.map(flowItem));
+      fill(document.getElementById('disk'), v.disk);
+      document.getElementById('when').textContent = v.when;
+      document.body.classList.toggle('stale', v.stale);
+    }
+  }
+  refresh();
+  setInterval(refresh, 30_000);
+  document.addEventListener('visibilitychange', refresh);
+</script>
+</body>
+</html>

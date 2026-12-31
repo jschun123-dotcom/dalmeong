@@ -1,0 +1,163 @@
+# 서버의 서비스 묶음 (이슈 #22, ARCHITECTURE 2·3·6-3). 서버에서는 /srv/dalmeong/에 이 파일과 Caddyfile, .env가 있다.
+# 값은 모두 같은 폴더의 .env에서 온다(예: server.env.example). 이미지는 배포가 digest로 고정해 넣는다(release.json).
+# 데이터는 볼륨(pgdata)에 남고, 배포·롤백은 볼륨을 건드리지 않는다(ARCH 6-3).
+name: dalmeong
+
+# 컨테이너 로그 보존(#195): 서비스마다 10 MB × 5개까지(넘으면 오래된 것부터 지움). 제한이 없으면 디스크를 다 채울 수 있다
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
+x-db-url: &db_url postgresql://dalmeong:${POSTGRES_PASSWORD:?}@postgres:5432/dalmeong
+
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: dalmeong
+      POSTGRES_USER: dalmeong
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -U, dalmeong, -d, dalmeong]
+      interval: 5s
+      retries: 20
+
+  # 표 만들기(추가만 하는 마이그레이션, db/migrate.py). 끝나면 멈춘다. api·collector는 이것이 성공한 뒤 뜬다.
+  migrate:
+    image: ${IMAGE_COLLECTOR:?}
+    command: [/app/.venv/bin/python, -m, db.migrate, *db_url]
+    depends_on: {postgres: {condition: service_healthy}}
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: ${IMAGE_API:?}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DATABASE_URL: *db_url
+      MODEL_DIR: /models
+      MODEL_VERSION: ${MODEL_VERSION:-}        # 비었으면 모델 없음으로 뜬다(ARCH 5-5)
+      APP_VERSION: ${APP_VERSION:-dev}
+    volumes: [./models:/models:ro]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+  room:
+    image: ${IMAGE_ROOM:?}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      # 공용 음악 곡 묶음(#11, 계약 12절): 5분마다 api의 예보 단계를 읽는다(내부 주소, caddy를 거치지 않음). 못 읽으면 잔잔
+      ROOM_FORECAST_URL: http://api:8000/forecast
+
+  web:
+    image: ${IMAGE_WEB:?}
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - ./music:/srv/music:ro                  # #182: 곡 파일(버킷 music/ → 배포 때 sync_music). 이미지에는 곡이 없음
+
+  collector:
+    image: ${IMAGE_COLLECTOR:?}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DATABASE_URL: *db_url
+      API_URL: http://api:8000
+      COLLECTOR_STATE_DIR: /state
+      SUN_IMAGE_DIR: /images/sun                # 태양 사진(#12, collector/sun_image.py)
+      EARTH_IMAGE_DIR: /images/earth            # 지구 사진(#21)
+      OPS_METRICS_DIR: /state                   # #195: 지표 파일 collector.prom(node-exporter가 같은 볼륨을 읽기만)
+    # images: collector가 쓰고(사진·메타), caddy가 읽어 /images/로 제공. 둘이 같은 볼륨(Codex #94 지적)
+    volumes: [collector-state:/state, images:/images]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+  # 바깥으로 열린 것은 이것 하나(80·443). /predict는 여기서 막는다(contracts-1A 2절).
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}          # 서버: 도메인(자동 HTTPS), CI: :80
+      # /ops 운영 화면 비밀번호(#195): bcrypt 해시를 base64로(.env에 $ 글자가 없게). 만드는 법은 docs/runbook.md.
+      # 비어 있으면 아래 기본값 = 버린 무작위 비밀번호의 해시 → 아무도 못 들어감(사이트는 그대로 뜸)
+      OPS_USER: ${OPS_USER:-ops}
+      OPS_PASSWORD_HASH: ${OPS_PASSWORD_HASH:-JDJiJDEyJERMVXR2cXNZZzh1L3REOWo5d0hhRE9aUi5yN3pza1VHSW9Cb1FuTFpRLmxPbjF0N0dwNUdh}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - images:/srv/images:ro                  # 사진 캐시: collector가 쓰고 caddy는 읽기만
+      - ./ops:/srv/ops:ro                      # #195: /ops 스킨 페이지(ops/skin만 내줌). 폴더째 연결 — lib.sh apply_release 참고
+      - ./state:/srv/state:ro                  # #240: 배포 중 표시(state/deploying, lib.sh mark_deploying) — 기다리기 페이지 문구
+    depends_on: [web, api, room]
+
+  # ---------- 운영 지표(#195, docs/drafts/ops_dashboard_plan.md) — 모두 내부 네트워크만, 밖에 포트 없음 ----------
+  # 서버 CPU·메모리·스왑·디스크 + 수집기 지표 파일(collector-state 볼륨의 *.prom만 읽음).
+  # 호스트 파일은 연결하지 않는다(ARCH 9절, Codex 0c42e1d): CPU·메모리·스왑은 컨테이너의 /proc가 이미 호스트 커널 값
+  # (/proc/stat·/proc/meminfo는 컨테이너별로 나뉘지 않음). 디스크는 같은 디스크에 있는 빈 볼륨(disk-probe, Docker 볼륨은
+  # 서버 디스크 하나에 있음) 하나를 /rootdisk로 붙여 그 파일시스템의 크기·남은 양만 잰다. 쓰는 수집기만 켠다
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    logging: *logging
+    command: [--collector.disable-defaults, --collector.cpu, --collector.meminfo, --collector.filesystem,
+              --collector.textfile, --collector.textfile.directory=/collector-state]
+    volumes:
+      - disk-probe:/rootdisk:ro
+      - collector-state:/collector-state:ro
+    mem_limit: 64m
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    logging: *logging
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=7d]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    mem_limit: 256m
+    depends_on: [node-exporter]
+
+  # 그래프(/grafana, 로그인 필요). 관리자 비밀번호가 .env에 없으면 Grafana를 띄우지 않고 기다리기만 한다
+  # (기본 admin/admin으로 열리는 것을 막음). 화면은 /ops 스킨 페이지가 패널을 칸마다 끼워 보여 준다(allow_embedding)
+  grafana:
+    image: grafana/grafana-oss:12.1.0
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: [sh, -c, 'if [ -z "$$GF_SECURITY_ADMIN_PASSWORD" ]; then echo "GRAFANA_ADMIN_PASSWORD 없음 — Grafana를 띄우지 않음"; while :; do sleep 3600; done; fi; exec /run.sh']
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}          # 공급 파일(datasources.yml)이 읽음
+      # 바깥에서 보이는 주소(리디렉션·링크가 이것으로 만들어짐). 기본은 caddy가 HTTPS로 여는 도메인의 /grafana/.
+      # 예전 값(%(domain)s 계산)은 http://localhost:3000/grafana/가 되어 슬래시 없는 진입이 도메인 밖으로 튀었다(Codex 0c42e1d)
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://${SITE_ADDRESS}/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"                    # /ops 페이지 안에 패널을 끼움(같은 도메인)
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"                 # 시작할 때 인터넷에서 플러그인을 받지 않음
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana-data:/var/lib/grafana
+    mem_limit: 192m
+    depends_on: [prometheus]
+
+volumes:
+  pgdata:
+  collector-state:
+  caddy-data:
+  caddy-config:
+  images:
+  prometheus-data:
+  grafana-data:
+  disk-probe:        # 늘 빈 볼륨: node-exporter가 서버 디스크 사용량을 재는 자리(#195)

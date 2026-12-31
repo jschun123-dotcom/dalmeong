@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="/icons/icon-a-earthrise.svg" type="image/svg+xml" /> <!-- #192 탭 아이콘(시안 A, 사람이 고름) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>달멍</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+                   font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: #ddd; }
+      canvas { display: block; }
+      /* #346 ① 휴대폰: 두 손가락 벌리기·두 번 탭이 페이지 전체를 확대하지 않게(창 안 목록 스크롤은 그대로). 화면(캔버스)의 끌기·두 손가락은 앱이 받음 */
+      html, body { touch-action: pan-x pan-y; }
+      canvas { touch-action: none; }
+      /* #274 달멍 포인터(사람 11/23): 평소 작은 둥근 빛점, 끄는 중 옅은 원. 버튼 위는 손가락(아래 cursor: pointer) 그대로 */
+      body.entered canvas { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23fff3d6' fill-opacity='.18'/%3E%3Ccircle cx='8' cy='8' r='2.6' fill='%23fff3d6' stroke='%23000' stroke-opacity='.35' stroke-width='.8'/%3E%3C/svg%3E") 8 8, default; }
+      body.dragging canvas { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23fff3d6' stroke-opacity='.5' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='1.6' fill='%23fff3d6' fill-opacity='.6'/%3E%3C/svg%3E") 16 16, move; }
+
+      /* 입장 전 화면 */
+      #intro { position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+               background: radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.8)); transition: opacity 2.5s ease-in-out; } /* #41: 어둠에서 장면이 천천히(준비 뒤 밝아지기 2.5초와 같은 길이) */
+      @media (prefers-reduced-motion: reduce) { #intro { transition-duration: .8s; } }
+      body.entered #intro { opacity: 0; pointer-events: none; }
+      #intro h1 { margin: 0; font-weight: 300; font-size: 56px; letter-spacing: .35em; text-indent: .35em; }
+      #intro .place { margin: 12px 0 4px; font-size: 16px; color: #bbb; letter-spacing: .05em; }
+      #intro .desc { margin: 0 0 28px; font-size: 14px; color: #888; line-height: 1.6; }
+      #enter { font: inherit; font-size: 16px; letter-spacing: .2em; text-indent: .2em; padding: 12px 36px; cursor: pointer;
+               color: #eee; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.45); border-radius: 999px; }
+      #enter:hover, #enter:focus-visible { background: rgba(255,255,255,.16); outline: none; border-color: #fff; }
+
+      /* 입장 후 안내 */
+      #hint { position: fixed; right: 16px; bottom: 16px; font-size: 13px; color: #999;
+              opacity: 0; transition: opacity 1s .6s; pointer-events: none; }
+      body.entered #hint { opacity: 1; animation: hint-out 3s ease 25s forwards; } /* #169: 25초 뒤 천천히 사라짐(늘 떠 있는 긴 글자 줄임) */
+      @keyframes hint-out { to { opacity: 0; } }
+      /* #346 ④ 키보드 없는 터치 기기(마우스 올리기 없음 + 손가락)는 '조작 키' 안내를 띄우지 않음 */
+      @media (hover: none) and (pointer: coarse) { #hint { display: none; } }
+
+      /* 바다 돔 표시 (#48) */
+      #sea-label { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 12px; letter-spacing: .15em;
+                   opacity: 0; transition: opacity 1.5s 1s; pointer-events: none; }
+      body.entered #sea-label { opacity: .75; }
+      /* #113 우주 날씨 연출 단계: 흐리게, 바뀔 때 천천히 사라졌다 나타남 */
+      #sea-mood { opacity: .8; transition: opacity 1.5s; }
+      #sea-mood.fading { opacity: 0; }
+      /* 처음 입장 때만 몇 초: 외부 마이크 안내 (#48) */
+      #mic-hint { position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); font-size: 12.5px; letter-spacing: .05em;
+                  color: #cfd8e6; opacity: 0; transition: opacity 2s; pointer-events: none; }
+      #mic-hint.show { opacity: .7; }
+      /* #163: 우주 날씨 소리 안내 — 마이크 안내와 같은 모양, 한 줄 위(겹치지 않게) */
+      #sound-hint { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); font-size: 12.5px; letter-spacing: .05em;
+        color: #cfd8e6; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 1.2s; }
+      #sound-hint.show { opacity: .7; }
+
+      /* 출처 패널: 실제 사진 / 계산 / 연출 */
+      /* 기본은 접힘(작은 '출처' 탭만). 탭을 누르면 옆으로 천천히 펼침/접힘 (PR #55 사람 확인 2차) */
+      #credits { position: fixed; left: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+                 font-size: 11.5px; line-height: 1.55; color: #aaa; }
+      #credits-body { max-width: min(560px, calc(100vw - 80px)); max-height: 40vh; overflow-x: hidden; overflow-y: auto;
+                      background: rgba(0,0,0,.55); padding: 8px 12px; border-radius: 8px;
+                      transition: max-width .9s ease, padding .9s ease, opacity .7s ease; }
+      #credits.collapsed #credits-body { max-width: 0; padding-left: 0; padding-right: 0; opacity: 0; pointer-events: none; }
+      /* 탭은 왼쪽 아래에 그대로, 내용은 그 위에서 옆으로 펼쳐짐 */
+      #credits-body dl { width: min(536px, calc(100vw - 104px)); }
+      #credits-tab { font: inherit; font-size: 11px; color: #cfd8e3; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18);
+                     border-radius: 999px; padding: 3px 10px; cursor: pointer; opacity: .75; transition: opacity .4s; }
+      #credits-tab:hover, #credits-tab:focus-visible { opacity: 1; }
+      #credits dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+      #credits dt { font-weight: 600; white-space: nowrap; }
+      #credits dd { margin: 0; }
+      #plain-time { margin: 0 0 4px; color: #ddd; width: min(536px, calc(100vw - 104px)); }
+      #plain-list { margin-bottom: 4px; }
+      #credits-more summary { cursor: pointer; color: #cfd8e3; opacity: .8; }
+      #credits-more[open] summary { margin-bottom: 2px; }
+      #credit-dss { margin: 1px 0; } #credit-dss p { margin: 2px 0 0; opacity: .85; } /* #385 DSS 권리자·공식 출처 문단(원문) */
+      #credits-observatory { margin: 6px 0 0; font-size: 11px; opacity: .7; }
+      #credits-observatory a { color: #cfd8e3; }
+      .k-real { color: #9fd3ff; } .k-calc { color: #c8e6a0; } .k-staged { color: #f2c48d; }
+      #credits a { color: #cfd8e3; text-decoration: underline; text-decoration-color: rgba(207,216,227,.4); }
+      #credits a:hover { text-decoration-color: #cfd8e3; }
+
+      /* 설정 (입장 후) — #169 우주복 가슴 조작판 느낌: 헬멧 화면과 같은 옅은 하늘색 글자, 검은 유리판, 묶음은 왼쪽 가는 레일.
+         그림자·흐림 필터 없음(저사양 fps, 결정 009). 강조는 레일·켜짐 색 하나(#9fd3ff)만 */
+      #settings-toggle { position: fixed; top: 12px; right: 12px; display: none; font: inherit; font-size: 13px;
+                         color: #cfe3ff; background: rgba(8,14,22,.6); border: 1px solid rgba(207,227,255,.28);
+                         border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+      body.entered #settings-toggle { display: block; }
+      #settings-toggle:hover, #settings-toggle:focus-visible, #settings-toggle[aria-expanded="true"] { color: #fff; border-color: rgba(159,211,255,.7); outline: none; }
+      /* #274 H 키 화면만 보기: 캔버스 말고 body 바로 아래 모든 것(글씨·헬멧 화면·화살표·버튼·조정 패널)을 서서히 숨김 */
+      body.screen-only > :not(canvas) { opacity: 0 !important; pointer-events: none !important; transition: opacity .8s ease !important; }
+      /* #274: 나침반 띠 오른쪽 작은 버튼 → '하늘 보기' 창을 엶(#312 ⑧부터 오른쪽 아래 🔭 창) */
+      #sky-list-open { position: fixed; top: 9px; left: calc(50% + min(260px, 30vw) + 10px); display: none; font: inherit; font-size: 11px;
+                       color: #cbb89a; background: rgba(0,0,0,.35); border: 1px solid rgba(203,184,154,.35); border-radius: 999px;
+                       padding: 3px 9px; cursor: pointer; opacity: .75; }
+      body.entered #sky-list-open { display: block; }
+      #sky-list-open:hover, #sky-list-open:focus-visible { opacity: 1; outline: none; }
+      /* #346 ③ 좁은 화면(휴대폰 세로 등): 나침반 띠 옆 자리(50% + 30vw)가 오른쪽 위 '설정'과 겹침(폭 약 730px 아래) → '설정' 바로 아래로 */
+      @media (max-width: 760px) { #sky-list-open { left: auto; right: 12px; top: 64px; } }
+      /* #346 ③ 손가락 기기: 자주 누르는 작은 단추를 손가락 크기(44px)로(설정 창 자리는 아래 #settings 뒤) */
+      @media (pointer: coarse) { #settings-toggle, #sky-list-open, #credits-tab { min-width: 44px; min-height: 44px; } }
+      #settings { position: fixed; top: 50px; right: 12px; width: 272px; max-height: calc(100vh - 64px); overflow-y: auto; box-sizing: border-box;
+                  font-size: 13px; line-height: 1.4; color: #d9e6f5; padding: 14px 14px 10px 16px;
+                  background: linear-gradient(180deg, rgba(207,227,255,.07), rgba(207,227,255,0) 48px), rgba(8,14,22,.84);
+                  border: 1px solid rgba(207,227,255,.2); border-radius: 16px; scrollbar-width: thin; scrollbar-color: rgba(207,227,255,.25) transparent; }
+      @media (pointer: coarse) { #settings { top: 64px; max-height: calc(100vh - 78px); } } /* #346 ③ 커진 '설정' 단추(44px) 아래에서 열림 */
+      #settings label { display: block; margin: 2px 0 10px; }
+      #settings .row { display: flex; justify-content: space-between; }
+      #settings .row > span:last-child { color: #8fa3ba; font-variant-numeric: tabular-nums; }
+      #settings fieldset { margin: 0 0 14px; padding: 0 0 0 11px; border: 0; border-left: 2px solid rgba(159,211,255,.32); min-width: 0; }
+      #settings legend { float: left; width: 100%; padding: 0; margin: 0 0 8px; font-size: 11.5px; color: #8fa3ba; letter-spacing: .04em; }
+      #settings legend + * { clear: both; }
+      #settings #set-keep { border-left: 0; padding: 10px 0 0; border-top: 1px solid rgba(207,227,255,.14); }
+      #settings #set-dev { border-left-color: rgba(242,196,141,.4); }
+      #settings input[type=checkbox] { accent-color: #9fd3ff; margin: 0 6px 0 0; vertical-align: -2px; }
+      #settings input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 2px 0 0; background: transparent; }
+      #settings input[type=range]::-webkit-slider-runnable-track { height: 2px; background: rgba(207,227,255,.25); border-radius: 1px; }
+      #settings input[type=range]::-moz-range-track { height: 2px; background: rgba(207,227,255,.25); border-radius: 1px; }
+      #settings input[type=range]::-moz-range-progress { height: 2px; background: #9fd3ff; }
+      #settings input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -5px; border-radius: 50%;
+                                                          background: #0a1220; border: 1.5px solid #9fd3ff; }
+      #settings input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #0a1220; border: 1.5px solid #9fd3ff; }
+      #settings select, #settings button { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 12.5px; color: #d9e6f5; text-align: left;
+                                           background: rgba(207,227,255,.05); border: 1px solid rgba(207,227,255,.2); border-radius: 6px; padding: 4px 6px; }
+      #settings select option { color: #111; }
+      #settings button { cursor: pointer; }
+      #settings :is(input, select, button, summary):focus-visible { outline: 1px solid #9fd3ff; outline-offset: 2px; }
+      #settings summary { cursor: pointer; color: #d9e6f5; margin-bottom: 4px; }
+      #settings .note { margin: -4px 0 8px; font-size: 11px; line-height: 1.5; color: #8fa3ba; }
+      #settings label .note { display: block; margin: 2px 0 0 22px; }
+      @media (prefers-reduced-motion: reduce) { #settings * { transition: none !important; } }
+
+      /* 프레임 표시 (#32, 기본 꺼짐): 작고 흐리게 */
+      #frame-meter { position: fixed; right: 16px; bottom: 40px; font: 11px ui-monospace, monospace; color: #777;
+                     background: rgba(0,0,0,.4); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
+      /* 1인칭 망원 배율 (결정 015): 아래 가운데 작게, 천천히 나타남 */
+      #tele { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); font-size: 12px; color: #cbb89a;
+              background: rgba(0,0,0,.4); padding: 2px 10px; border-radius: 999px; opacity: 0; transition: opacity .8s; pointer-events: none; }
+      #tele.on { opacity: .85; }
+      /* 거리 문구(결정 018, #232): 망원일 때 배율 표시 바로 위, 작고 옅게 — 크게 보이게 한 지구·행성이 화면에 있을 때만 */
+      #dist-note { position: fixed; left: 50%; bottom: 42px; transform: translateX(-50%); font: italic 11px/1 system-ui, sans-serif;
+                   color: #cfe3ff; letter-spacing: .04em; text-shadow: 0 0 3px #000; white-space: nowrap; opacity: 0; transition: opacity 1.5s; pointer-events: none; }
+      #dist-note.on { opacity: .35; }
+      /* 접는 정보 카드(#232): 망원으로 행성·명소를 고르면 그 대상 옆 이름표(#281) 작은 탭, 누르면 사진·거리. 옅게, 천천히 나타남 */
+      #sky-card { position: fixed; left: 16px; bottom: 16px; max-width: 260px; font-size: 12px; color: #cbb89a; opacity: 0;
+                  transition: opacity 1.2s; pointer-events: none; }
+      #sky-card.on { opacity: .8; pointer-events: auto; }
+      #sky-card.beside { left: 0; top: 0; bottom: auto; } /* #281: 대상 옆 이름표(자리는 transform) */
+      #sky-card .tab { font: inherit; color: inherit; background: rgba(0,0,0,.45); border: 1px solid rgba(203,184,154,.3);
+                       border-radius: 999px; padding: 3px 12px; cursor: pointer; display: flex; gap: 6px; }
+      #sky-card .body { display: none; margin-top: 6px; padding: 8px; background: rgba(0,0,0,.5); border-radius: 8px; }
+      #sky-card.open .body { display: block; }
+      #sky-card img { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 4px; }
+      #sky-card .lines { margin: 6px 0 0; white-space: pre-line; line-height: 1.5; }
+      #sky-card .where { margin-left: 6px; font-size: 11px; opacity: .75; }
+      #sky-card .credit { margin: 4px 0 0; font-size: 10px; opacity: .6; }
+      #sky-card .photo-fail { margin: 0 0 6px; font-size: 12px; opacity: .7; } /* #295 사진 두 곳 모두 안 될 때 */
+      /* #241 내 별: 카드 아래 작은 칸 — 고른 사람 수·고르기 단추·내 이름(나에게만)·크기 비교(연출) */
+      #sky-card .my-star { margin-top: 6px; }
+      #sky-card .my-star p { margin: 2px 0; }
+      #sky-card .my-star .size-note { font-size: 10px; opacity: .6; }
+      #sky-card .my-star .pick { font: inherit; color: inherit; background: rgba(255,255,255,.06); border: 1px solid rgba(203,184,154,.35);
+                                 border-radius: 999px; padding: 2px 10px; margin-top: 4px; cursor: pointer; }
+      #sky-card .my-star .pick:disabled { cursor: default; opacity: .8; }
+      #sky-card .my-star .nick { display: block; margin-top: 4px; font-size: 11px; }
+      #sky-card .my-star .nick[hidden] { display: none; }
+      #sky-card .my-star input { width: 100%; box-sizing: border-box; margin-top: 2px; font: inherit; color: #ddd; background: rgba(0,0,0,.4);
+                                 border: 1px solid rgba(203,184,154,.3); border-radius: 4px; padding: 2px 6px; }
+      /* 망원 잠금 표시(#179, Q128): 가운데 근처 대상에 옅은 동그라미와 이름, 잠기면 조금 또렷하게 */
+      #scope-mark { position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .8s; }
+      #scope-mark::before { content: ''; position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+                            border: 1px solid rgba(203,184,154,.55); transition: border-color .8s; }
+      #scope-mark span { position: absolute; left: 30px; top: -8px; white-space: nowrap; font-size: 12px; color: #cbb89a; }
+      #scope-mark.on { opacity: .45; }
+      #scope-mark.on.locked { opacity: .8; }
+      /* #232 ① 천체 나침반: 위쪽 얇은 띠, 옅게. 지평선 아래 천체는 더 흐리게 */
+      #sky-compass { position: fixed; top: 10px; left: 50%; width: min(520px, 60vw); height: 30px; transform: translateX(-50%);
+        pointer-events: none; opacity: 0; transition: opacity 1.2s; font-size: 11px; color: #cbb89a; }
+      #sky-compass.on { opacity: .7; }
+      #sky-compass::before { content: ''; position: absolute; left: 0; right: 0; top: 9px; border-top: 1px solid rgba(203, 184, 154, .35); }
+      #sky-compass i { position: absolute; top: 5px; width: 1px; height: 8px; background: rgba(203, 184, 154, .45); }
+      #sky-compass i.major { top: 2px; height: 14px; background: rgba(203, 184, 154, .8); }
+      #sky-compass i b { position: absolute; top: 14px; left: -6px; width: 12px; text-align: center; font-weight: normal; font-style: normal; }
+      #sky-compass s { position: absolute; top: -1px; transform: translateX(-50%); text-decoration: none; white-space: nowrap; font-size: 10px; }
+      #sky-compass s::before { content: ''; display: block; width: 5px; height: 5px; margin: 0 auto 1px; border-radius: 50%; background: currentColor; }
+      #sky-compass s.below { opacity: .35; }
+      #sky-compass s.sun { color: #ffd98a; } #sky-compass s.earth { color: #8ec5ff; } #sky-compass s.mark { color: #c9b8ff; }
+      /* #274 아이콘 따로: 해 = 빛나는 원, 지구 = 테두리 원, 행성 = 행성 색점, 명소 = 작은 마름모 */
+      #sky-compass s.sun::before { width: 7px; height: 7px; box-shadow: 0 0 4px currentColor; }
+      #sky-compass s.earth::before { width: 6px; height: 6px; background: rgba(142, 197, 255, .35); box-shadow: inset 0 0 0 1px currentColor; }
+      #sky-compass s.mark::before { width: 4px; height: 4px; border-radius: 0; transform: rotate(45deg); }
+      #sky-compass s.planet { color: #ddd2bd; }
+      #sky-compass s.mercury::before { background: #b5aca0; } #sky-compass s.venus::before { background: #f2e3b3; }
+      #sky-compass s.mars::before { background: #e0895a; } #sky-compass s.jupiter::before { background: #dcc29a; }
+      #sky-compass s.saturn::before { background: #e6d29a; } #sky-compass s.uranus::before { background: #a9e1e3; }
+      #sky-compass s.neptune::before { background: #7f9ff0; }
+      /* #232 ② 하늘 보기 목록 — #312 ⑧부터 오른쪽 아래 🔭 창(다른 창처럼 어두운 상자, 길면 안에서 스크롤). 제목 줄은 눌러도 접히지 않음 */
+      #sky-list { display: none; font-size: 12.5px; color: #ccc; background: rgba(0,0,0,.55); padding: 8px 12px; border-radius: 8px;
+                  width: min(260px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow-y: auto; box-sizing: border-box; }
+      body.entered #sky-list { display: block; }
+      #sky-list summary { list-style: none; pointer-events: none; color: #e6dccb; }
+      #sky-list summary::-webkit-details-marker { display: none; }
+      #sky-list ul { list-style: none; margin: 6px 0 0; padding: 0; }
+      #sky-list button { width: 100%; text-align: left; margin: 2px 0; padding: 3px 6px; font: inherit; color: #ddd; background: rgba(255,255,255,.06);
+        border: 1px solid rgba(255,255,255,.12); border-radius: 4px; cursor: pointer; }
+      #sky-list button:disabled { color: #777; cursor: default; }
+
+      /* 오로라 예보 (S5 자리, #13): 작고 은은하게 */
+      #forecast { position: fixed; top: 12px; left: 12px; max-width: min(420px, calc(100vw - 24px)); font-size: 12.5px; line-height: 1.55;
+                  color: #bbb; background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 8px; display: none; }
+      body.entered #forecast { display: block; }
+      #forecast p { margin: 0; }
+      #forecast { transition: opacity 1.2s; } /* 문구가 바뀔 때 천천히 사라졌다 나타남(결정 008) */
+      #forecast.fading { opacity: 0; }
+      #forecast-headline { color: #ddd; }
+      #forecast-headline:empty, #forecast-detail:empty, #forecast-fake:empty { display: none; }
+      #forecast-fake { font-size: 11px; color: #888; }
+      /* #169: 구석 글자 줄임 — 예보 상세 줄은 상자를 가리킬 때만(머리 줄·연출 표시는 그대로) */
+      #forecast-detail { display: none; }
+      #forecast:hover #forecast-detail:not(:empty), #forecast:focus-within #forecast-detail:not(:empty) { display: block; }
+
+      /* 달 라디오 (#11): 오른쪽 아래, 작고 은은하게 */
+      #radio { position: fixed; right: 12px; bottom: 44px; max-width: min(340px, calc(100vw - 24px)); font-size: 12.5px; line-height: 1.5;
+               color: #bbb; background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 8px; display: none; }
+      body.entered #radio { display: block; }
+      #radio .title { font-size: 11px; color: #888; letter-spacing: .08em; margin: 0 0 4px; }
+      #radio-music { font: inherit; color: #ccc; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.25);
+                     border-radius: 999px; padding: 3px 12px; cursor: pointer; transition: background 1.5s, border-color 1.5s; }
+      #radio-music[aria-pressed="true"] { color: #fff; background: rgba(159,211,255,.14); border-color: rgba(159,211,255,.55); }
+      #radio-music:focus-visible { outline: 1px solid #fff; }
+      #radio-channel { font: inherit; font-size: 11.5px; color: #bbb; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.18);
+                     border-radius: 999px; padding: 2px 8px; margin-left: 6px; cursor: pointer; }
+      #radio-channel option { color: #222; }
+      #now-playing { margin: 6px 0 0; font-size: 11.5px; color: #999; transition: opacity 2s; opacity: .55; }
+      #radio.on #now-playing { opacity: 1; }
+      #now-playing a { color: #cfd8e3; text-decoration: underline; text-decoration-color: rgba(207,216,227,.4); }
+    </style>
+  </head>
+  <body>
+    <section id="intro" aria-labelledby="intro-title">
+      <div>
+        <h1 id="intro-title">달멍</h1>
+        <p class="place">고요의 바다 · 진짜 달을 다섯 배 가까이</p>
+        <p class="desc">달에는 바다·호수라 불리는 어두운 현무암 평원이 많습니다.<br />그런 달의 바다 한 곳에 진짜 지구의 바다를 만들어 보았습니다.<br />아무것도 하지 않아도 됩니다.</p>
+        <button id="enter" type="button">입장</button>
+      </div>
+    </section>
+
+    <div id="frame-meter" hidden aria-hidden="true"></div>
+    <div id="sea-label" class="k-staged"><span id="sea-mood"></span></div><!-- #312 ⑦: 바다 돔·우주 날씨 연출 표시는 출처 패널에만, 이 줄은 지난 폭풍 다시 보기 중에만 -->
+    <div id="sound-hint"></div>
+    <div id="tele" aria-hidden="true"></div>
+    <div id="dist-note" aria-hidden="true"></div>
+    <div id="scope-mark" aria-hidden="true"><span></span></div>
+    <div id="sky-compass" aria-hidden="true"></div>
+    <div id="hint">조작 키는 오른쪽 아래 ⌨ 단추</div>
+
+    <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings">설정</button>
+    <button id="sky-list-open" type="button" aria-controls="sky-list">하늘 보기</button>
+    <!-- #312 ⑧: 하늘 보기 목록은 설정 창이 아니라 오른쪽 아래 🔭 단추 창(side-buttons.js, 다른 창과 같은 열고 닫기) -->
+    <details id="sky-list" aria-label="하늘 보기"><summary>하늘 보기</summary><ul></ul></details>
+    <section id="settings" hidden aria-label="설정">
+      <!-- #169: 묶음 배치는 settings-layout.js가 모든 칸이 붙은 뒤 한 번에(보기·소리·우주 날씨·하늘 시계·기억하기, 개발·시연은 ?dev=1) -->
+      <label for="sensitivity">
+        <span class="row"><span>둘러보기 감도</span><span id="sensitivity-value"></span></span>
+        <input id="sensitivity" type="range" min="0.25" max="2" step="0.05" value="0.7" />
+      </label>
+      <label><input id="reduced-motion" type="checkbox" /> 움직임 줄이기 (관성·흔들림 끔)</label>
+      <label><input id="aurora-show" type="checkbox" checked /> 오로라 (높이는 연출)</label>
+      <label for="frame-cap">프레임 상한
+        <select id="frame-cap">
+          <option value="30" selected>30fps (기본, 전력 절약)</option>
+          <option value="60">60fps</option>
+        </select>
+      </label>
+      <label for="quality">화질
+        <select id="quality">
+          <option value="a" hidden>저화질 (측정용 ?preset=a)</option>
+          <option value="b" selected>낮음 (기본)</option>
+          <option value="full">중간</option>
+          <option value="ultra">높음 (고사양 PC)</option>
+        </select>
+      </label>
+      <label><input id="frame-meter-show" type="checkbox" /> 프레임 표시</label>
+      <label><input id="radio-click" type="checkbox" checked /> 라디오 켜고 끌 때 딸깍 소리</label>
+      <label><input id="wx-voice" type="checkbox" checked /> 라디오 우주 날씨 예보 목소리 (새 예보마다 한 번)</label>
+      <label><button id="wx-voice-test" type="button">예보 목소리 들어 보기</button></label>
+      <label for="sky-style">하늘 그림
+        <select id="sky-style">
+          <option value="original" selected>원본</option>
+          <option value="illust">일러스트 (연출)</option>
+        </select>
+      </label>
+      <label><input id="sea-sound" type="checkbox" checked /> 파도 소리</label>
+      <label>화면 시각의 우주 날씨 <select id="sea-view"><option value="live">실제 (예보·관측)</option><option value="calm">잔잔으로 고정</option><option value="active">활동으로 고정</option><option value="storm">폭풍으로 고정</option></select></label>
+      <label><input id="replay" type="checkbox" /> 2024-05 폭풍 자료로 바다·오로라 보기</label>
+      <label><input id="space-sound" type="checkbox" checked /> 우주 날씨 소리 (실제 녹음)</label>
+      <label><input id="visor-sparkle-show" type="checkbox" checked /> 바이저 반짝임 (우주 폭풍 때)</label>
+      <label for="compass-mode">천체 나침반
+        <select id="compass-mode"><option value="always" selected>늘</option><option value="tele">망원일 때만</option><option value="off">끔</option></select>
+      </label>
+      <label><input id="planet-zoom" type="checkbox" checked /> 망원 속 행성 크게 (연출, 끄면 실제 크기)</label>
+      <label class="keep"><input id="remember" type="checkbox" /> 내 설정 기억하기 <span class="note">끄면 다음에 기본값으로 시작</span></label>
+      <!-- #176: 개발·시연(?demo, vite dev)에서만 보임. 밤 쪽 판정용 태양 시각 선택은 뺌 — 하나의 시계(Q91)가 해·밤 쪽을 정하므로
+           뜻이 없어졌고(첫 항목 이름이 틀렸고, 둘째는 오로라만 다른 시각으로 옮겨 밤 그림자와 어긋남). 발표 시각 미리보기는 주소 ?skyAt= -->
+      <fieldset id="fc-demo" hidden>
+        <legend class="k-staged">예보 미리보기 · 개발·시연용(연출)</legend>
+        <div>
+        <label for="fc-source">예보 응답
+          <select id="fc-source">
+            <option value="live" selected>실제 서버 /forecast</option>
+            <option value="ok">가짜: 정상(ok)</option>
+            <option value="issuing">가짜: 준비 중(issuing)</option>
+            <option value="input_missing">가짜: 입력 부족(input_missing)</option>
+            <option value="expired">가짜: 만료(expired)</option>
+            <option value="no_model">가짜: 모델 없음(no_model)</option>
+            <option value="unreachable">가짜: 응답 없음</option>
+          </select>
+        </label>
+        <label for="fc-kp">
+          <span class="row"><span>Kp (가짜 응답)</span><span id="fc-kp-value"></span></span>
+          <input id="fc-kp" type="range" min="0" max="9" step="0.01" value="3.67" />
+        </label>
+        <label><input id="fc-prev" type="checkbox" checked /> 이전 예보 있음 (끄면 forecast: null)</label>
+        </div>
+        <p class="note">샘플 사진(11/18 12:00 KST)은 거의 다 낮이라 오로라가 원판 위 가장자리에만 조금 보입니다. 단계 사이는 30초에 걸쳐 바뀌고, 예보가 없으면 바로 꺼집니다.</p>
+      </fieldset>
+    </section>
+
+    <section id="forecast" aria-label="오로라 예보" aria-live="polite">
+      <p id="forecast-headline"></p>
+      <p id="forecast-detail"></p>
+      <p id="forecast-fake"></p>
+    </section>
+
+    <section id="radio" aria-label="달 라디오">
+      <p class="title">달 라디오</p>
+      <button id="radio-music" type="button" aria-pressed="false">공용 음악 · 꺼짐</button>
+      <select id="radio-channel" aria-label="공용 채널 고르기"></select>
+      <p id="now-playing"></p>
+    </section>
+
+    <aside id="credits" class="collapsed" aria-label="출처">
+      <div id="credits-body">
+      <!-- #178 쉽게 보기: 지금 몇 배속 한 줄 + 실제·계산·연출 짧은 목록(plain-credits.js, 기준 docs/real-vs-staged.md) -->
+      <p id="plain-time"></p>
+      <dl id="plain-list"></dl>
+      <details id="credits-more"><summary>자세한 출처·계산</summary>
+      <dl>
+        <dt class="k-real">실제 자료</dt>
+        <dd><span id="credit-earth"></span><br /><span id="credit-sky"></span><br /><span id="credit-stars"></span><details id="credit-dss"></details><span id="credit-constellations"></span><br /><span id="credit-terrain"></span><br /><span id="credit-planets"></span><br /><span id="credit-space"></span></dd>
+        <dt class="k-calc">계산</dt><dd id="credit-calc"></dd>
+        <dt class="k-staged">연출</dt><dd><span id="credit-staged"></span><span id="credit-sw"></span><span id="credit-illust" hidden><br />하늘: 일러스트(연출) — 남색 그라데이션·지구 주변 빛·옅은 성운을 더함, 별·지구는 그대로</span></dd>
+      </dl>
+      </details>
+      <!-- #281: 우리 모델의 예보와 실제를 비교하는 관측소(새 탭, 작게) -->
+      <p id="credits-observatory"><a href="/observatory.html" target="_blank" rel="noopener">관측소 — 예보와 실제 Kp ↗</a></p>
+      </div>
+      <button id="credits-tab" type="button" aria-expanded="false" aria-controls="credits-body">출처</button>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,28 @@
+# 이슈 #7 완료 확인용: Lightsail 러너가 GitHub의 일을 받아 도는지만 본다.
+# 서버를 바꾸지 않고 비밀값도 쓰지 않는다. Lightsail 상태를 바꾸지 않으므로 concurrency 그룹에 넣지 않는다.
+# 트리거는 수동 실행(workflow_dispatch)뿐이고, main 대상일 때만 돈다(AGENTS.md 보안, ARCHITECTURE 6-1).
+name: runner-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    steps:
+      - name: 러너·호스트
+        run: |
+          echo "runner: $RUNNER_NAME"
+          echo "host: $(hostname)"
+          uname -a
+      - name: Docker
+        run: |
+          docker --version
+          docker compose version
+      - name: 서비스 폴더 디스크
+        run: df -h /srv/dalmeong

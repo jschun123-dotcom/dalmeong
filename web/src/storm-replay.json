@@ -1,0 +1,101 @@
+{
+ "storm": "2024-05-10",
+ "g_scale_max": 5,
+ "note": "첫 모델(2019년까지 자료로 학습)을 2024-05-10~12 실제 태양풍·Kp 입력에 돌린 3시간 뒤 Kp 예보",
+ "model": {
+  "onnx_sha256": "a00c642c24e61148389d6d5047094a65a8036059b3fb781b02c99cacf8338d2c",
+  "train_t_last": "2019-12-31T21"
+ },
+ "dataset_sha256": "a30471a90321d49928a61244667152af735dd0df343e879f97ede7ea1139d0b9",
+ "sources": [
+  "AMDA(CDPP) OMNI 시간값 — J.H. King, N.E. Papitashvili, NASA/GSFC",
+  "GFZ Kp (CC BY 4.0, Matzka et al. 2021)"
+ ],
+ "blocks": [
+  {
+   "target_start": "2024-05-10T12:00:00Z",
+   "kp": 1.89,
+   "kp_actual": 3.667
+  },
+  {
+   "target_start": "2024-05-10T15:00:00Z",
+   "kp": 1.46,
+   "kp_actual": 7.667
+  },
+  {
+   "target_start": "2024-05-10T18:00:00Z",
+   "kp": 4.07,
+   "kp_actual": 8.667
+  },
+  {
+   "target_start": "2024-05-10T21:00:00Z",
+   "kp": 7.77,
+   "kp_actual": 8.667
+  },
+  {
+   "target_start": "2024-05-11T00:00:00Z",
+   "kp": 7.86,
+   "kp_actual": 9.0
+  },
+  {
+   "target_start": "2024-05-11T03:00:00Z",
+   "kp": 7.88,
+   "kp_actual": 8.333
+  },
+  {
+   "target_start": "2024-05-11T06:00:00Z",
+   "kp": 8.09,
+   "kp_actual": 8.333
+  },
+  {
+   "target_start": "2024-05-11T09:00:00Z",
+   "kp": 7.87,
+   "kp_actual": 9.0
+  },
+  {
+   "target_start": "2024-05-11T12:00:00Z",
+   "kp": 7.98,
+   "kp_actual": 8.667
+  },
+  {
+   "target_start": "2024-05-11T15:00:00Z",
+   "kp": 8.16,
+   "kp_actual": 8.333
+  },
+  {
+   "target_start": "2024-05-11T18:00:00Z",
+   "kp": 7.09,
+   "kp_actual": 7.667
+  },
+  {
+   "target_start": "2024-05-11T21:00:00Z",
+   "kp": 6.44,
+   "kp_actual": 7.667
+  },
+  {
+   "target_start": "2024-05-12T00:00:00Z",
+   "kp": 4.64,
+   "kp_actual": 6.333
+  },
+  {
+   "target_start": "2024-05-12T03:00:00Z",
+   "kp": 5.09,
+   "kp_actual": 7.0
+  },
+  {
+   "target_start": "2024-05-12T06:00:00Z",
+   "kp": 5.04,
+   "kp_actual": 3.667
+  },
+  {
+   "target_start": "2024-05-12T09:00:00Z",
+   "kp": 3.67,
+   "kp_actual": 4.333
+  },
+  {
+   "target_start": "2024-05-12T12:00:00Z",
+   "kp": 3.22,
+   "kp_actual": 2.0
+  }
+ ]
+}

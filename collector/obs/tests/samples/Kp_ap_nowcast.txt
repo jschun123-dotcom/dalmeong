@@ -1,0 +1,48 @@
+# PURPOSE: This file distributes the Kp index and ap index (one line per three-hour interval)
+# LICENSE: CC BY 4.0
+# SOURCE: Geomagnetic Observatory Niemegk, GFZ Helmholtz Centre for Geosciences
+# PLEASE CITE: Matzka, J., Stolle, C., Yamazaki, Y., Bronkalla, O. and Morschhauser, A., 2021. The geomagnetic Kp index 
+# and derived indices of geomagnetic activity. Space Weather, https://doi.org/10.1029/2020SW002641
+#
+# Kp, ap and Ap
+# The three-hourly equivalent planetary amplitude ap is derived from Kp and the daily equivalent planetary amplitude Ap is the daily mean of ap.
+# Kp is unitless. Ap and ap are unitless and can be multiplied by 2 nT to yield the average geomagnetic disturbance at 50 degree geomagnetic latitude.
+# Kp, ap and Ap were introduced by Bartels (1949, 1957) and are produced by Geomagnetic Observatory Niemegk, GFZ Helmholtz Centre for Geosciences.
+# Described in: Matzka et al. (2021), see reference above.
+# Data publication: Matzka, J., Bronkalla, O., Tornow, K., Elger, K. and Stolle, C., 2021. Geomagnetic Kp index. V. 1.0. GFZ Data Services, 
+# https://doi.org/10.5880/Kp.0001
+#
+# Short file description (for a detailed file description, see Kp_ap_Ap_SN_F107_format.txt):
+# 30 header lines, all starting with #
+# ASCII, blank separated and fixed length, missing data indicated by -1.000 for Kp and -1 for ap
+# YYYY MM DD is date of UT day, hh.h is starting time in hours of interval for which Kp and ap are given
+# hh._m is mid time in hours of interval for which Kp and ap are given 
+# days is days since 1932-01-01 00:00 UT to start of interval, days_m is days since 1932-01-01 00:00 UT to mid of interval
+# Kp, ap
+# D indicates if the Kp and ap values are definitive (D = 1) or preliminary (D=0)
+#
+#
+#
+#
+# The format for each line is (i stands for integer, f for float):
+#iii ii ii ff.f ff.ff fffff.fffff fffff.fffff ff.fff iiii i
+# The parameters in each line are:
+#YYY MM DD hh.h hh._m        days      days_m     Kp   ap D
+2026 10 31 12.0 13.50 34637.50000 34637.56250  3.000   15 1
+2026 10 31 15.0 16.50 34637.62500 34637.68750  3.333   18 1
+2026 10 31 18.0 19.50 34637.75000 34637.81250  5.667   67 1
+2026 10 31 21.0 22.50 34637.87500 34637.93750  3.333   18 1
+2026 11 01 00.0 01.50 34638.00000 34638.06250  5.000   48 0
+2026 11 01 03.0 04.50 34638.12500 34638.18750  4.333   32 0
+2026 11 01 06.0 07.50 34638.25000 34638.31250  3.000   15 0
+2026 11 01 09.0 10.50 34638.37500 34638.43750  3.000   15 0
+2026 11 18 18.0 19.50 34655.75000 34655.81250  2.000    7 0
+2026 11 18 21.0 22.50 34655.87500 34655.93750  1.667    6 0
+2026 11 19 00.0 01.50 34656.00000 34656.06250  5.000   48 0
+2026 11 19 03.0 04.50 34656.12500 34656.18750  2.667   12 0
+2026 11 19 06.0 07.50 34656.25000 34656.31250  1.000    4 0
+2026 11 19 09.0 10.50 34656.37500 34656.43750 -1.000   -1 0
+2026 11 19 12.0 13.50 34656.50000 34656.56250 -1.000   -1 0
+2026 11 19 15.0 16.50 34656.62500 34656.68750 -1.000   -1 0
+2026 11 19 18.0 19.50 34656.75000 34656.81250 -1.000   -1 0
+2026 11 19 21.0 22.50 34656.87500 34656.93750 -1.000   -1 0

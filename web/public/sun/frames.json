@@ -1,0 +1,102 @@
+{
+ "instrument": "SDO/AIA",
+ "wavelengthA": 193,
+ "credit": "Courtesy of NASA/SDO and the AIA science team",
+ "provider": "sdo.gsfc.nasa.gov latest_1024_0193.jpg (browse, not for science)",
+ "processed": "1024px browse 사진 46장 중 23장(약 30분 간격)을 512px로 줄임. 아래쪽 글자(관측 시각)는 화면에서 가림",
+ "diskFraction": 0.79,
+ "frames": [
+  {
+   "url": "/sun/aia0193_20261119T012853Z_512.jpg",
+   "observedAtUtc": "2026-11-19T01:28:53Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T015829Z_512.jpg",
+   "observedAtUtc": "2026-11-19T01:58:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T022829Z_512.jpg",
+   "observedAtUtc": "2026-11-19T02:28:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T025741Z_512.jpg",
+   "observedAtUtc": "2026-11-19T02:57:41Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T032753Z_512.jpg",
+   "observedAtUtc": "2026-11-19T03:27:53Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T040805Z_512.jpg",
+   "observedAtUtc": "2026-11-19T04:08:05Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T043741Z_512.jpg",
+   "observedAtUtc": "2026-11-19T04:37:41Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T050817Z_512.jpg",
+   "observedAtUtc": "2026-11-19T05:08:17Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T053753Z_512.jpg",
+   "observedAtUtc": "2026-11-19T05:37:53Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T060841Z_512.jpg",
+   "observedAtUtc": "2026-11-19T06:08:41Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T063717Z_512.jpg",
+   "observedAtUtc": "2026-11-19T06:37:17Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T070805Z_512.jpg",
+   "observedAtUtc": "2026-11-19T07:08:05Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T073829Z_512.jpg",
+   "observedAtUtc": "2026-11-19T07:38:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T080729Z_512.jpg",
+   "observedAtUtc": "2026-11-19T08:07:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T083817Z_512.jpg",
+   "observedAtUtc": "2026-11-19T08:38:17Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T090829Z_512.jpg",
+   "observedAtUtc": "2026-11-19T09:08:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T093753Z_512.jpg",
+   "observedAtUtc": "2026-11-19T09:37:53Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T100829Z_512.jpg",
+   "observedAtUtc": "2026-11-19T10:08:29Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T104753Z_512.jpg",
+   "observedAtUtc": "2026-11-19T10:47:53Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T111805Z_512.jpg",
+   "observedAtUtc": "2026-11-19T11:18:05Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T114741Z_512.jpg",
+   "observedAtUtc": "2026-11-19T11:47:41Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T121717Z_512.jpg",
+   "observedAtUtc": "2026-11-19T12:17:17Z"
+  },
+  {
+   "url": "/sun/aia0193_20261119T124717Z_512.jpg",
+   "observedAtUtc": "2026-11-19T12:47:17Z"
+  }
+ ]
+}

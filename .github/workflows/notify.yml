@@ -1,0 +1,42 @@
+# 사람 알림 (#360). 총괄이 사람 계정(gh)으로 이슈를 만들면 GitHub는 자기 활동에 알림을 보내지 않는다 →
+# 이 워크플로가 github-actions[bot] 이름으로 human 라벨 이슈를 만들고 저장소 주인을 언급해 휴대폰(GitHub 앱)에 알림이 가게 한다.
+# 시작: main 대상 수동 실행만(gh workflow run notify.yml -f title=… -f body=…). main이 아니면 job이 돌지 않는다(GitHub 서버가 평가).
+# 러너: 운영 러너 job 하나(runner-check.yml과 같은 형태). 검사 러너 guard를 거치지 않아 부하 측정 줄을 서지 않음 —
+#   사람 11/25 "늦어도 5~10분". 운영 러너 job은 보통 2~7분이라 그만큼만 기다림. GitHub 호스팅 러너는 결제로 막혀 안 씀.
+#   main 조건은 job if로 GitHub 서버가 평가. 저장소 코드를 받지 않고(checkout 없음) 비밀값 없이 GITHUB_TOKEN(issues: write)만.
+# 입력은 env로만 넘긴다(명령에 끼워 넣지 않음).
+name: notify
+run-name: "알림: ${{ inputs.title }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "이슈 제목(한 줄)"
+        required: true
+      body:
+        description: "이슈 본문(마크다운)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: human 이슈 만들고 주인 언급
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+        run: |
+          f="$(mktemp)"; trap 'rm -f "$f"' EXIT
+          printf '@%s\n\n%s\n' "$OWNER" "$BODY" > "$f"
+          gh issue create --repo "$REPO" --title "$TITLE" --label human --body-file "$f"

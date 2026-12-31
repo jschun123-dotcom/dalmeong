@@ -1,0 +1,133 @@
+# room 부하 시험 (이슈 #34, ARCHITECTURE 10절). 사람이 Actions에서 버튼으로만 시작한다(main 대상 수동 실행).
+# 가짜 접속은 검사 러너(ci, 운영과 다른 인스턴스)에서 바깥 주소로 붙는다(실제 사람과 같은 길: 인터넷 → caddy → room).
+# 운영 서버 안에서 부하를 만들면 그 CPU·메모리가 측정값에 섞이므로 따로 둔다(사람 11/23). 비밀값·쓰기 권한 없음.
+# 시험 동안(최대 30분) 검사 러너를 잡으므로 PR 검사는 그 뒤로 밀린다.
+# 시나리오
+#   steady  : 30명 유지 + 31번째 거절 확인
+#   deploy  : steady와 같음. 도는 동안 사람이 v* 태그를 push해 배포 — 시험 중 러너를 잡지 않으므로 배포 job이 바로 돈다
+#   restart : 유지 시간 가운데쯤 room 컨테이너만 다시 시작(서버를 바꾸므로 lightsail-state 그룹, 실행 중 취소 안 함)
+# 서버 자원은 시험이 끝난 뒤 Prometheus 구간 기록으로 읽는다(읽기만 → 그룹에 넣지 않음).
+name: load-test
+run-name: "부하 시험 ${{ inputs.scenario }} · ${{ inputs.clients }}명 · ${{ inputs.duration }}초"
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "steady = 30명 유지 / deploy = 도는 동안 사람이 태그 배포 / restart = 가운데쯤 room만 다시 시작"
+        type: choice
+        options: [steady, deploy, restart]
+        required: true
+      clients:
+        description: "가짜 접속 수(1~30)"
+        default: "30"
+      duration:
+        description: "모두 붙은 뒤 유지 초(30~1200). deploy는 600 권장"
+        default: "300"
+      url:
+        description: "사이트 주소"
+        default: "https://jsc.eta.pyhub.kr"
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 5
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 시험하지 않음"; exit 1; }'
+      - name: 입력 형식
+        env: {CLIENTS: "${{ inputs.clients }}", DURATION: "${{ inputs.duration }}", URL: "${{ inputs.url }}"}
+        run: |
+          [[ "$CLIENTS" =~ ^[0-9]+$ ]] && (( CLIENTS >= 1 && CLIENTS <= 30 )) || { echo "가짜 접속 수는 1~30: '$CLIENTS'"; exit 1; }
+          [[ "$DURATION" =~ ^[0-9]+$ ]] && (( DURATION >= 30 && DURATION <= 1200 )) || { echo "유지 초는 30~1200: '$DURATION'"; exit 1; }
+          [[ "$URL" =~ ^https://[a-z0-9.-]+$ ]] || { echo "주소는 https://도메인: '$URL'"; exit 1; }
+
+  load:
+    needs: guard
+    runs-on: [self-hosted, ci]  # 판정이 아닌 검사 러너 job — 부하 시험만 예외(test_runner_labels.py)
+    timeout-minutes: 30
+    outputs:
+      start: ${{ steps.run.outputs.start }}
+      end: ${{ steps.run.outputs.end }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked
+      - name: 가짜 접속 → 유지 → 숫자 (실패해도 다음 job이 서버 자원을 읽게 여기서는 멈추지 않음)
+        id: run
+        env:
+          SCENARIO: "${{ inputs.scenario }}"
+          CLIENTS: "${{ inputs.clients }}"
+          DURATION: "${{ inputs.duration }}"
+          URL: "${{ inputs.url }}"
+        run: |
+          rc=0
+          uv run python -m scripts.load.room_load --url "$URL" --clients "$CLIENTS" --duration "$DURATION" \
+            --label "$SCENARIO" --overflow --out load.json > load.log 2>&1 || rc=$?
+          tail -n 20 load.log
+          python3 -c 'import json; d = json.load(open("load.json")); print("start=%d" % d["started_epoch"]); print("end=%d" % d["ended_epoch"])' >> "$GITHUB_OUTPUT"
+          echo "부하 시험 종료 코드 $rc"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: load-result, path: "load.json\nload.log"}
+
+  # restart 시나리오만: 접속이 다 붙고 유지 시간 가운데쯤(준비 약 60초 + 유지/2) room 컨테이너만 다시 시작한다
+  restart:
+    needs: guard
+    if: github.ref == 'refs/heads/main' && inputs.scenario == 'restart'
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 30
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - name: 기다렸다가 room 다시 시작 → /health 확인
+        env: {DURATION: "${{ inputs.duration }}"}
+        run: |
+          sleep $(( 60 + DURATION / 2 ))
+          cd /srv/dalmeong
+          docker compose restart room
+          for _ in $(seq 1 30); do
+            docker compose exec -T room python -c 'import urllib.request; urllib.request.urlopen("http://localhost:8000/health", timeout=2)' && { echo "room 다시 뜸"; exit 0; }
+            sleep 2
+          done
+          echo "room이 60초 안에 다시 뜨지 않음"; exit 1
+
+  server:
+    needs: load
+    if: always() && github.ref == 'refs/heads/main' && needs.load.outputs.start != ''
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: 시험 동안 서버 메모리·CPU·room 접속 수 (읽기만)
+        env: {START: "${{ needs.load.outputs.start }}", END: "${{ needs.load.outputs.end }}"}
+        run: deploy/load_server_stats.sh "$START" "$END" server-stats
+      - uses: actions/upload-artifact@v7
+        with: {name: server-stats, path: server-stats}
+
+  report:
+    needs: [load, server]
+    if: always() && github.ref == 'refs/heads/main' && needs.load.outputs.start != ''
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with: {name: load-result}
+      - uses: actions/download-artifact@v8
+        continue-on-error: true  # 서버 자원을 못 읽었어도 표는 만든다
+        with: {name: server-stats, path: server-stats}
+      - name: 결과 표 (합격 기준이 안 맞으면 실패)
+        run: |
+          rc=0
+          uv run python -m scripts.load.report load.json server-stats > report.md || rc=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          cat report.md
+          exit $rc

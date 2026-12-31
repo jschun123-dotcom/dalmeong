@@ -1,0 +1,33 @@
+# 곡 파일 버킷에 올리기 (#182). 사람이 Actions에서 버튼으로만 시작한다(곡 목록 web/music/catalog.json이 바뀐 뒤, 배포 전에 한 번).
+# main 대상 수동 실행만. ref가 main이 아니면 guard(검사 러너)에서 바로 실패 → 서버 job은 시작하지 않는다(ARCH 6-1).
+# 버킷 music/만 바꾸고 서비스는 바꾸지 않는다 — 서버 폴더로 내려받기는 다음 배포(apply_release)가 한다.
+# 버킷 키는 서버(러너)의 설정을 쓴다. 저장소·워크플로에는 키가 없다.
+name: music
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]  # 판정은 검사 러너(#278)
+    timeout-minutes: 5
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 올리지 않음"; exit 1; }'
+
+  upload:
+    needs: guard
+    if: github.ref == 'refs/heads/main'  # guard가 이미 막지만 한 번 더
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 60
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: 빠진 곡만 받아 해시 확인 뒤 버킷 music/에 올리기
+        run: deploy/music_upload.sh web/music/catalog.json

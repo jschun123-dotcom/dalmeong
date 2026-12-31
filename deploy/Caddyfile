@@ -1,0 +1,564 @@
+# 앞단 caddy (이슈 #22, ARCHITECTURE 2·3). HTTPS와 경로 나누기, 그리고 오류 페이지(#196).
+# route 안은 적힌 순서대로 돈다: /predict 차단이 다른 전달보다 먼저.
+{$SITE_ADDRESS} {
+	encode gzip
+	route {
+		# /predict는 내부 전용: 어떤 접두 경로로 와도 404, api까지 가지 않는다(contracts-1A 2절)
+		@predict path_regexp predict (?i)/predict(/|$)
+		respond @predict 404
+		# 지표(/metrics, #195)도 내부 전용: Prometheus가 내부 주소(api:8000·room:8000)로만 읽는다. 어떤 접두 경로로 와도 404
+		@metrics path_regexp metrics (?i)/metrics(/|$)
+		respond @metrics 404
+
+		# 프로그램이 읽는 주소(/api·/room·/images)는 handle_path가 접두를 지우기 전에 표시해 둔다.
+		# 아래 오류 처리는 이 표시로 HTML 페이지 대신 짧은 글자와 상태 코드만 준다(Codex 6d3bed1 지적 1)
+		@program path /api/* /room/* /images/*
+		vars @program program 1
+
+		handle_path /api/* {
+			reverse_proxy api:8000
+		}
+		handle_path /room/* {
+			reverse_proxy room:8000
+		}
+		handle_path /images/* {
+			root * /srv/images
+			file_server
+		}
+		# 운영 화면(#195): Grafana는 /grafana 하위 경로 그대로(접두를 떼지 않음, 로그인은 Grafana가)
+		handle /grafana* {
+			reverse_proxy grafana:3000
+		}
+		# 기다리기 페이지 미리보기(#312 ⑬, 시연): 5xx 때의 '지구를 보며 기다리는' 페이지를 200으로. 본문은 build.py가 50x.html에서
+		# (상태 503·배포 중 0 고정, data-preview = 자동 복귀 끔). 실제 5xx 때의 오류 처리는 그대로
+		handle /oops/wait {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			header X-Robots-Tag "noindex"
+			respond <<PREVIEW
+			<!doctype html>
+			<html lang="ko" data-dalmeong-error="50x" data-status="503" data-deploying="0" data-preview="1">
+			<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<title>달멍 · 잠시 기다려 주세요</title>
+			<style>
+			  :root { color-scheme: dark; }
+			  html, body { margin: 0; height: 100%; }
+			  body { background: radial-gradient(ellipse at 50% 120%, #1b2233 0%, #0b0e16 55%, #05060a 100%);
+			         color: #d9d3c6; font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+			         display: grid; place-items: center; overflow: hidden; transition: opacity 1.4s; }
+			  body.leaving { opacity: 0; }
+			  main { text-align: center; padding: 24px; }
+			  .earth { position: relative; width: 180px; height: 180px; margin: 0 auto 26px; border-radius: 50%; overflow: hidden; cursor: pointer;
+			           background: radial-gradient(circle at 35% 35%, #3f74b8 0%, #1f4f8f 55%, #10294d 100%);
+			           animation: breathe 9s ease-in-out infinite; }
+			  .land { position: absolute; top: 0; left: 0; width: 360px; height: 180px; animation: spin 80s linear infinite; }
+			  .night { position: absolute; inset: 0; border-radius: 50%;
+			           background: linear-gradient(100deg, rgba(0, 0, 0, 0) 45%, rgba(3, 6, 14, .72) 72%, rgba(3, 6, 14, .9) 100%); }
+			  @keyframes spin { from { transform: translateX(-180px); } to { transform: translateX(0); } } /* 북쪽이 위일 때 지구 표면은 왼쪽→오른쪽(서→동)으로 돎 */
+			  @keyframes breathe { 0%, 100% { box-shadow: 0 0 18px 3px rgba(120, 170, 255, .18); } 50% { box-shadow: 0 0 34px 8px rgba(120, 170, 255, .32); } }
+			  h1 { font-weight: 500; font-size: 20px; margin: 0 0 6px; letter-spacing: .02em; }
+			  p { margin: 0; font-size: 14px; opacity: .55; }
+			  .spark { position: fixed; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #f2e6c9;
+			           pointer-events: none; animation: fade 2.4s ease-out forwards; }
+			  @keyframes fade { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+			  .code { position: fixed; right: 16px; bottom: 12px; font-size: 12px; opacity: .3; }
+			  .who { position: fixed; left: 0; top: 0; width: 84px; height: 84px; cursor: grab; touch-action: none; will-change: transform; }
+			  .who.held { cursor: grabbing; }
+			  .who svg { width: 100%; height: 100%; }
+			  .bob { animation: bob 7s ease-in-out infinite; }
+			  .up { animation: up 2.6s ease-in-out; }
+			  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-8px) rotate(3deg); } }
+			  @keyframes up { 0% { transform: translateY(0); } 45% { transform: translateY(-40px) rotate(-14deg); } 100% { transform: translateY(0); } }
+			  @media (prefers-reduced-motion: reduce) { .land, .earth, .spark, .bob, .up { animation: none; } body { transition: none; } }
+			</style>
+			</head>
+			<body>
+			<main>
+			  <div class="earth" id="earth" role="img" aria-label="천천히 도는 지구">
+			    <!-- 대륙은 단순한 그림(연출) — 두 번 그려 옆으로 흘려 도는 것처럼 -->
+			    <svg class="land" viewBox="0 0 360 180" aria-hidden="true">
+			      <g id="g" fill="#6f8f5a" opacity=".85">
+			        <path d="M20 40 C40 25 70 30 75 50 C78 70 60 72 55 90 C50 108 40 112 34 96 C28 80 10 70 20 40 Z"/>
+			        <path d="M50 105 C62 100 70 112 66 130 C62 150 52 160 48 140 C45 125 42 112 50 105 Z"/>
+			        <path d="M95 40 C115 30 140 35 150 48 C158 60 140 66 128 64 C120 80 126 100 114 110 C104 118 100 96 102 80 C96 70 88 52 95 40 Z"/>
+			        <path d="M150 112 C160 106 172 112 170 124 C166 134 154 134 150 126 Z"/>
+			      </g>
+			      <use href="#g" x="180"/>
+			    </svg>
+			    <div class="night"></div>
+			  </div>
+			  <h1>잠시 숨을 고르는 중이에요</h1>
+			  <p>준비되면 저절로 돌아갑니다</p>
+			</main>
+			<div class="who" id="who" title="톡 건드리거나 끌어 보기">
+			  <svg class="bob" id="body" viewBox="0 0 120 120" role="img" aria-label="떠다니는 우주인">
+			    <rect x="40" y="56" width="40" height="38" rx="14" fill="#e8e4da"/>
+			    <rect x="34" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+			    <rect x="76" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+			    <rect x="46" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+			    <rect x="63" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+			    <rect x="52" y="66" width="16" height="9" rx="2" fill="#9aa3b2"/>
+			    <circle cx="60" cy="40" r="24" fill="#f1ede3"/>
+			    <ellipse cx="60" cy="41" rx="17" ry="13" fill="#1d2433"/>
+			    <ellipse cx="54" cy="36" rx="6" ry="3" fill="#f2c48d" opacity=".55"/>
+			  </svg>
+			</div>
+			<div class="code" id="code">50x</div>
+			<script>
+			  (function () {
+			    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			    // 반짝이 놀이: 누른 자리에 작은 별 하나가 천천히 사라짐(점수 없음)
+			    addEventListener("click", function (e) {
+			      if (calm) return;
+			      var s = document.createElement("div");
+			      s.className = "spark"; s.style.left = e.clientX + "px"; s.style.top = e.clientY + "px";
+			      document.body.appendChild(s);
+			      setTimeout(function () { s.remove(); }, 2600);
+			    });
+			
+			    // 자동 복귀: 이 주소가 5xx가 아닌 답(200, 없는 주소면 404도)을 주고 /api/health도 답하면 천천히 사라진 뒤 다시 불러옴.
+			    // 없는 주소를 열었다가 복구되면 다시 불러와 길 잃은 우주인 페이지로(404도 "복구됨", Codex 6d3bed1 지적 2).
+			    // api만 계속 안 되면 화면은 api 없이도 돌므로 몇 번 뒤에는 그냥 돌아감. 간격은 5초에서 30초까지 천천히 늘림.
+			    // 요청마다 8초 시간 제한: 답이 없으면 끊고 "아직"으로 보고 다음 확인을 예약(멈춘 요청 때문에 복귀가 멈추지 않게)
+			    var wait = 5000, pageOkCount = 0, LIMIT = 8000;
+			    // 상태 코드를 돌려줌. 연결 실패·시간 초과는 0
+			    function ask(url) {
+			      var ctl = typeof AbortController === "function" ? new AbortController() : null;
+			      var timer;
+			      var late = new Promise(function (done) {
+			        timer = setTimeout(function () { if (ctl) ctl.abort(); done(0); }, LIMIT);
+			      });
+			      var asked = fetch(url, { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+			        .then(function (r) { return r.status; }, function () { return 0; });
+			      return Promise.race([asked, late]).then(function (v) { clearTimeout(timer); return v; });
+			    }
+			    function recovered(code) { return code > 0 && code < 500; }
+			    function ok(code) { return code >= 200 && code < 300; }
+			    function again() {
+			      wait = Math.min(wait * 1.5, 30000);
+			      setTimeout(check, wait);
+			    }
+			    function check() {
+			      ask(location.href).then(function (page) {
+			        if (!recovered(page)) { pageOkCount = 0; return false; }
+			        pageOkCount += 1;
+			        return ask("/api/health").then(function (api) { return ok(api) || pageOkCount >= 4; });
+			      }).then(function (back) {
+			        if (back) {
+			          document.body.classList.add("leaving");
+			          setTimeout(function () { location.reload(); }, calm ? 0 : 1400);
+			        } else {
+			          again();
+			        }
+			      }, again);
+			    }
+			    // 미리보기(/oops/wait, #312 ⑬ 시연용 — data-preview="1")에서는 자동 복귀를 하지 않음: 늘 200이라 곧바로 다시 불러와 버리므로
+			    var root = document.documentElement;
+			    if (!(root && root.getAttribute("data-preview") === "1")) setTimeout(check, wait);
+			  })();
+			</script>
+			<script>
+			  // 오류별 한 줄(#240): caddy가 상태 코드를 data-status에 넣음. 502·503·504 = 과부하·응답 없음, 그 밖 = 살펴보는 중 + 작은 번호.
+			  // 배포 중(data-deploying = "1", 배포 스크립트가 둔 표시를 caddy가 읽음)이면 번호와 상관없이 새 버전 준비 문구.
+			  // 파일을 바로 열어 볼 때(번호 없음)는 숨 고르기 문구
+			  function sayFor(code, deploying) {
+			    var n = parseInt(code, 10);
+			    var shown = n >= 500 && n <= 599 ? String(n) : "50x";
+			    if (deploying === "1") return { text: "새 버전을 준비하고 있어요", code: shown };
+			    if (!(n >= 500 && n <= 599) || n === 502 || n === 503 || n === 504) return { text: "잠시 숨을 고르는 중이에요", code: shown };
+			    return { text: "문제를 살펴보고 있어요", code: shown };
+			  }
+			  (function () {
+			    var root = document.documentElement;
+			    var say = sayFor(root.getAttribute("data-status"), root.getAttribute("data-deploying"));
+			    document.querySelector("h1").textContent = say.text;
+			    document.getElementById("code").textContent = say.code;
+			
+			    // 우주인 놀이(점수 없음): 톡 누르면 둥실, 끌면 천천히 따라오고 놓으면 느리게 떠다니다 멈춤
+			    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			    var who = document.getElementById("who"), body = document.getElementById("body");
+			    var x = innerWidth * .5 + 120, y = innerHeight * .5 - 150, vx = 0, vy = 0, held = null, moved = 0;
+			    function place() {
+			      x = Math.max(0, Math.min(innerWidth - 84, x)); y = Math.max(0, Math.min(innerHeight - 84, y));
+			      who.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" + (vx * 4).toFixed(2) + "deg)";
+			    }
+			    who.addEventListener("pointerdown", function (e) {
+			      held = { dx: e.clientX - x, dy: e.clientY - y, tx: x, ty: y }; moved = 0;
+			      who.classList.add("held"); who.setPointerCapture(e.pointerId);
+			    });
+			    who.addEventListener("pointermove", function (e) {
+			      if (!held) return;
+			      var tx = e.clientX - held.dx, ty = e.clientY - held.dy;
+			      moved += Math.abs(tx - held.tx) + Math.abs(ty - held.ty);
+			      held.tx = tx; held.ty = ty;
+			      if (calm) { x = tx; y = ty; place(); }
+			    });
+			    // 놓기: pointerup이면 톡(조금만 움직였을 때) 둥실. 잡기가 취소되거나(pointercancel) 포인터를 놓쳐도(lostpointercapture)
+			    // 잡기를 풀어 마지막 목표로 계속 끌려가지 않게(Codex b056ae2 지적 2) — 이때는 톡으로 치지 않음
+			    function release(tapOk) {
+			      if (!held) return;
+			      who.classList.remove("held");
+			      var tap = tapOk && moved < 6;
+			      held = null;
+			      if (tap && !calm && !body.classList.contains("up")) { body.classList.remove("bob"); body.classList.add("up"); }
+			    }
+			    who.addEventListener("pointerup", function () { release(true); });
+			    who.addEventListener("pointercancel", function () { release(false); });
+			    who.addEventListener("lostpointercapture", function () { release(false); });
+			    body.addEventListener("animationend", function (e) {
+			      if (e.animationName === "up") { body.classList.remove("up"); body.classList.add("bob"); }
+			    });
+			    function drift() {
+			      if (held) { vx += (held.tx - x) * .004; vy += (held.ty - y) * .004; }
+			      vx *= .94; vy *= .94; // 물 속처럼 천천히 멈춤
+			      x += vx; y += vy;
+			      place();
+			      requestAnimationFrame(drift);
+			    }
+			    place();
+			    if (!calm) requestAnimationFrame(drift);
+			    addEventListener("resize", place);
+			  })();
+			</script>
+			</body>
+			</html>
+			PREVIEW 200
+		}
+		# 운영 스킨 페이지(#195, 정적 파일): 비밀번호(basic_auth) 뒤. 안의 그래프 칸은 /grafana 패널을 끼운 것
+		@ops path /ops /ops/*
+		route @ops {
+			basic_auth {
+				{$OPS_USER} {$OPS_PASSWORD_HASH}
+			}
+			redir /ops /ops/ 308
+			uri strip_prefix /ops
+			root * /srv/ops/skin
+			file_server
+		}
+		reverse_proxy web:8080 {
+			# 화면(web)에 없는 주소: web의 빈 404를 오류로 바꿔 아래 '길 잃은 우주인' 페이지를 보인다(#196)
+			@missing status 404
+			handle_response @missing {
+				error 404
+			}
+			# web이 5xx를 직접 돌려줘도(연결 실패뿐 아니라) 같은 상태 코드로 아래 기다리기 페이지를 보인다(Codex 9aab7f2 지적 1)
+			@down status 5xx
+			handle_response @down {
+				error "web {rp.status_code}" {rp.status_code}
+			}
+		}
+	}
+
+	# 오류 페이지(#196): 페이지 본문은 deploy/errors/*.html에서 고치고 `python deploy/errors/build.py`로 아래에 넣는다.
+	# caddy가 직접 가진 페이지라 web 컨테이너가 멈춰도(배포 중·장애) 보인다. 주소 창으로 여는 화면 주소에만 HTML을 주고,
+	# /api·/room·/images(프로그램이 읽는 주소, 위 vars program 표시)는 짧은 글자와 상태 코드만 — 화면 코드가 상태 코드로 판단한다.
+	handle_errors 404 {
+		@page not vars program 1
+		header @page Content-Type "text/html; charset=utf-8"
+		respond @page <<NOTFOUND
+		<!doctype html>
+		<html lang="ko" data-dalmeong-error="404">
+		<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>달멍 · 길을 잃었어요</title>
+		<style>
+		  :root { color-scheme: dark; }
+		  html, body { margin: 0; height: 100%; }
+		  body { background: radial-gradient(ellipse at 50% 120%, #1b2233 0%, #0b0e16 55%, #05060a 100%);
+		         color: #d9d3c6; font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+		         display: grid; place-items: center; overflow: hidden; }
+		  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+		  main { position: relative; text-align: center; padding: 24px; }
+		  .who { width: 168px; height: 168px; margin: 0 auto 8px; cursor: pointer; will-change: transform; }
+		  .bob { animation: bob 7s ease-in-out infinite; transform-origin: 50% 50%; }
+		  .up { animation: up 2.6s ease-in-out; }
+		  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-10px) rotate(3deg); } }
+		  @keyframes up { 0% { transform: translateY(0); } 45% { transform: translateY(-46px) rotate(-14deg); } 100% { transform: translateY(0); } }
+		  h1 { font-weight: 500; font-size: 20px; margin: 10px 0 6px; letter-spacing: .02em; }
+		  p { margin: 0 0 22px; font-size: 14px; opacity: .6; }
+		  a { color: #f2c48d; text-decoration: none; border: 1px solid rgba(242, 196, 141, .35); border-radius: 999px;
+		      padding: 8px 18px; font-size: 14px; transition: background 1s; }
+		  a:hover, a:focus-visible { background: rgba(242, 196, 141, .12); outline: none; }
+		  .code { position: fixed; right: 16px; bottom: 12px; font-size: 12px; opacity: .3; }
+		  @media (prefers-reduced-motion: reduce) { .bob, .up { animation: none; } }
+		</style>
+		</head>
+		<body>
+		<canvas id="sky" aria-hidden="true"></canvas>
+		<main>
+		  <div class="who" id="who" title="톡 건드려 보기">
+		    <svg class="bob" id="body" viewBox="0 0 120 120" role="img" aria-label="떠다니는 우주인">
+		      <path d="M86 70 C104 78 108 96 96 108" fill="none" stroke="#8a8f9c" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 5"/>
+		      <rect x="40" y="56" width="40" height="38" rx="14" fill="#e8e4da"/>
+		      <rect x="34" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+		      <rect x="76" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+		      <rect x="46" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+		      <rect x="63" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+		      <rect x="52" y="66" width="16" height="9" rx="2" fill="#9aa3b2"/>
+		      <circle cx="60" cy="40" r="24" fill="#f1ede3"/>
+		      <ellipse cx="60" cy="41" rx="17" ry="13" fill="#1d2433"/>
+		      <ellipse cx="54" cy="36" rx="6" ry="3" fill="#f2c48d" opacity=".55"/>
+		    </svg>
+		  </div>
+		  <h1>길을 잃은 것 같아요</h1>
+		  <p>이 주소에는 아무것도 없어요</p>
+		  <a href="/">달로 돌아가기</a>
+		</main>
+		<div class="code">404</div>
+		<script>
+		  (function () {
+		    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		    // 별: 한 번 그리고, 움직임 줄이기가 아니면 아주 천천히 반짝임
+		    var sky = document.getElementById("sky"), ctx = sky.getContext("2d"), stars = [];
+		    function size() {
+		      sky.width = innerWidth * devicePixelRatio; sky.height = innerHeight * devicePixelRatio;
+		      stars = [];
+		      for (var i = 0; i < 140; i++) stars.push([Math.random() * sky.width, Math.random() * sky.height, Math.random() * 1.3 + .3, Math.random() * 6.28]);
+		    }
+		    function draw(t) {
+		      ctx.clearRect(0, 0, sky.width, sky.height);
+		      for (var i = 0; i < stars.length; i++) {
+		        var s = stars[i];
+		        ctx.globalAlpha = calm ? .7 : .45 + .35 * Math.sin(t / 2400 + s[3]);
+		        ctx.fillStyle = "#e9e4d8";
+		        ctx.fillRect(s[0], s[1], s[2] * devicePixelRatio, s[2] * devicePixelRatio);
+		      }
+		      if (!calm) requestAnimationFrame(draw);
+		    }
+		    size(); addEventListener("resize", function () { size(); if (calm) draw(0); }); requestAnimationFrame(draw);
+		
+		    // 우주인: 마우스 쪽으로 살짝(최대 14px·6°) 천천히 따라옴
+		    var who = document.getElementById("who"), body = document.getElementById("body");
+		    var tx = 0, ty = 0, x = 0, y = 0;
+		    addEventListener("pointermove", function (e) {
+		      tx = (e.clientX / innerWidth - .5) * 28; ty = (e.clientY / innerHeight - .5) * 28;
+		    }, { passive: true });
+		    function follow() {
+		      x += (tx - x) * .03; y += (ty - y) * .03;
+		      who.style.transform = "translate(" + x.toFixed(2) + "px," + y.toFixed(2) + "px) rotate(" + (x / 2.4).toFixed(2) + "deg)";
+		      requestAnimationFrame(follow);
+		    }
+		    if (!calm) requestAnimationFrame(follow);
+		
+		    // 건드리면 둥실(점수 없음)
+		    who.addEventListener("click", function () {
+		      if (calm || body.classList.contains("up")) return;
+		      body.classList.remove("bob"); body.classList.add("up");
+		    });
+		    body.addEventListener("animationend", function (e) {
+		      if (e.animationName === "up") { body.classList.remove("up"); body.classList.add("bob"); }
+		    });
+		  })();
+		</script>
+		</body>
+		</html>
+		NOTFOUND 404
+		respond "not found" 404
+	}
+	# 502·503·504(web·api가 아직 안 떴거나 멈춤): 지구를 보며 기다리다 다시 열리면 저절로 돌아감
+	# 배포 중(#240): 배포 스크립트가 둔 state/deploying 파일이 있으면 {vars.deploying} = 1 → '새 버전을 준비하고 있어요'
+	handle_errors 5xx {
+		@deploying file {
+			root /srv/state
+			try_files /deploying
+		}
+		vars @deploying deploying 1
+		@page not vars program 1
+		header @page Content-Type "text/html; charset=utf-8"
+		header @page Cache-Control "no-store"
+		respond @page <<WAITING
+		<!doctype html>
+		<html lang="ko" data-dalmeong-error="50x" data-status="{err.status_code}" data-deploying="{vars.deploying}">
+		<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>달멍 · 잠시 기다려 주세요</title>
+		<style>
+		  :root { color-scheme: dark; }
+		  html, body { margin: 0; height: 100%; }
+		  body { background: radial-gradient(ellipse at 50% 120%, #1b2233 0%, #0b0e16 55%, #05060a 100%);
+		         color: #d9d3c6; font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+		         display: grid; place-items: center; overflow: hidden; transition: opacity 1.4s; }
+		  body.leaving { opacity: 0; }
+		  main { text-align: center; padding: 24px; }
+		  .earth { position: relative; width: 180px; height: 180px; margin: 0 auto 26px; border-radius: 50%; overflow: hidden; cursor: pointer;
+		           background: radial-gradient(circle at 35% 35%, #3f74b8 0%, #1f4f8f 55%, #10294d 100%);
+		           animation: breathe 9s ease-in-out infinite; }
+		  .land { position: absolute; top: 0; left: 0; width: 360px; height: 180px; animation: spin 80s linear infinite; }
+		  .night { position: absolute; inset: 0; border-radius: 50%;
+		           background: linear-gradient(100deg, rgba(0, 0, 0, 0) 45%, rgba(3, 6, 14, .72) 72%, rgba(3, 6, 14, .9) 100%); }
+		  @keyframes spin { from { transform: translateX(-180px); } to { transform: translateX(0); } } /* 북쪽이 위일 때 지구 표면은 왼쪽→오른쪽(서→동)으로 돎 */
+		  @keyframes breathe { 0%, 100% { box-shadow: 0 0 18px 3px rgba(120, 170, 255, .18); } 50% { box-shadow: 0 0 34px 8px rgba(120, 170, 255, .32); } }
+		  h1 { font-weight: 500; font-size: 20px; margin: 0 0 6px; letter-spacing: .02em; }
+		  p { margin: 0; font-size: 14px; opacity: .55; }
+		  .spark { position: fixed; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #f2e6c9;
+		           pointer-events: none; animation: fade 2.4s ease-out forwards; }
+		  @keyframes fade { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+		  .code { position: fixed; right: 16px; bottom: 12px; font-size: 12px; opacity: .3; }
+		  .who { position: fixed; left: 0; top: 0; width: 84px; height: 84px; cursor: grab; touch-action: none; will-change: transform; }
+		  .who.held { cursor: grabbing; }
+		  .who svg { width: 100%; height: 100%; }
+		  .bob { animation: bob 7s ease-in-out infinite; }
+		  .up { animation: up 2.6s ease-in-out; }
+		  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-8px) rotate(3deg); } }
+		  @keyframes up { 0% { transform: translateY(0); } 45% { transform: translateY(-40px) rotate(-14deg); } 100% { transform: translateY(0); } }
+		  @media (prefers-reduced-motion: reduce) { .land, .earth, .spark, .bob, .up { animation: none; } body { transition: none; } }
+		</style>
+		</head>
+		<body>
+		<main>
+		  <div class="earth" id="earth" role="img" aria-label="천천히 도는 지구">
+		    <!-- 대륙은 단순한 그림(연출) — 두 번 그려 옆으로 흘려 도는 것처럼 -->
+		    <svg class="land" viewBox="0 0 360 180" aria-hidden="true">
+		      <g id="g" fill="#6f8f5a" opacity=".85">
+		        <path d="M20 40 C40 25 70 30 75 50 C78 70 60 72 55 90 C50 108 40 112 34 96 C28 80 10 70 20 40 Z"/>
+		        <path d="M50 105 C62 100 70 112 66 130 C62 150 52 160 48 140 C45 125 42 112 50 105 Z"/>
+		        <path d="M95 40 C115 30 140 35 150 48 C158 60 140 66 128 64 C120 80 126 100 114 110 C104 118 100 96 102 80 C96 70 88 52 95 40 Z"/>
+		        <path d="M150 112 C160 106 172 112 170 124 C166 134 154 134 150 126 Z"/>
+		      </g>
+		      <use href="#g" x="180"/>
+		    </svg>
+		    <div class="night"></div>
+		  </div>
+		  <h1>잠시 숨을 고르는 중이에요</h1>
+		  <p>준비되면 저절로 돌아갑니다</p>
+		</main>
+		<div class="who" id="who" title="톡 건드리거나 끌어 보기">
+		  <svg class="bob" id="body" viewBox="0 0 120 120" role="img" aria-label="떠다니는 우주인">
+		    <rect x="40" y="56" width="40" height="38" rx="14" fill="#e8e4da"/>
+		    <rect x="34" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+		    <rect x="76" y="58" width="10" height="28" rx="5" fill="#cfcabd"/>
+		    <rect x="46" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+		    <rect x="63" y="88" width="11" height="18" rx="5" fill="#d8d3c7"/>
+		    <rect x="52" y="66" width="16" height="9" rx="2" fill="#9aa3b2"/>
+		    <circle cx="60" cy="40" r="24" fill="#f1ede3"/>
+		    <ellipse cx="60" cy="41" rx="17" ry="13" fill="#1d2433"/>
+		    <ellipse cx="54" cy="36" rx="6" ry="3" fill="#f2c48d" opacity=".55"/>
+		  </svg>
+		</div>
+		<div class="code" id="code">50x</div>
+		<script>
+		  (function () {
+		    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		    // 반짝이 놀이: 누른 자리에 작은 별 하나가 천천히 사라짐(점수 없음)
+		    addEventListener("click", function (e) {
+		      if (calm) return;
+		      var s = document.createElement("div");
+		      s.className = "spark"; s.style.left = e.clientX + "px"; s.style.top = e.clientY + "px";
+		      document.body.appendChild(s);
+		      setTimeout(function () { s.remove(); }, 2600);
+		    });
+		
+		    // 자동 복귀: 이 주소가 5xx가 아닌 답(200, 없는 주소면 404도)을 주고 /api/health도 답하면 천천히 사라진 뒤 다시 불러옴.
+		    // 없는 주소를 열었다가 복구되면 다시 불러와 길 잃은 우주인 페이지로(404도 "복구됨", Codex 6d3bed1 지적 2).
+		    // api만 계속 안 되면 화면은 api 없이도 돌므로 몇 번 뒤에는 그냥 돌아감. 간격은 5초에서 30초까지 천천히 늘림.
+		    // 요청마다 8초 시간 제한: 답이 없으면 끊고 "아직"으로 보고 다음 확인을 예약(멈춘 요청 때문에 복귀가 멈추지 않게)
+		    var wait = 5000, pageOkCount = 0, LIMIT = 8000;
+		    // 상태 코드를 돌려줌. 연결 실패·시간 초과는 0
+		    function ask(url) {
+		      var ctl = typeof AbortController === "function" ? new AbortController() : null;
+		      var timer;
+		      var late = new Promise(function (done) {
+		        timer = setTimeout(function () { if (ctl) ctl.abort(); done(0); }, LIMIT);
+		      });
+		      var asked = fetch(url, { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+		        .then(function (r) { return r.status; }, function () { return 0; });
+		      return Promise.race([asked, late]).then(function (v) { clearTimeout(timer); return v; });
+		    }
+		    function recovered(code) { return code > 0 && code < 500; }
+		    function ok(code) { return code >= 200 && code < 300; }
+		    function again() {
+		      wait = Math.min(wait * 1.5, 30000);
+		      setTimeout(check, wait);
+		    }
+		    function check() {
+		      ask(location.href).then(function (page) {
+		        if (!recovered(page)) { pageOkCount = 0; return false; }
+		        pageOkCount += 1;
+		        return ask("/api/health").then(function (api) { return ok(api) || pageOkCount >= 4; });
+		      }).then(function (back) {
+		        if (back) {
+		          document.body.classList.add("leaving");
+		          setTimeout(function () { location.reload(); }, calm ? 0 : 1400);
+		        } else {
+		          again();
+		        }
+		      }, again);
+		    }
+		    // 미리보기(/oops/wait, #312 ⑬ 시연용 — data-preview="1")에서는 자동 복귀를 하지 않음: 늘 200이라 곧바로 다시 불러와 버리므로
+		    var root = document.documentElement;
+		    if (!(root && root.getAttribute("data-preview") === "1")) setTimeout(check, wait);
+		  })();
+		</script>
+		<script>
+		  // 오류별 한 줄(#240): caddy가 상태 코드를 data-status에 넣음. 502·503·504 = 과부하·응답 없음, 그 밖 = 살펴보는 중 + 작은 번호.
+		  // 배포 중(data-deploying = "1", 배포 스크립트가 둔 표시를 caddy가 읽음)이면 번호와 상관없이 새 버전 준비 문구.
+		  // 파일을 바로 열어 볼 때(번호 없음)는 숨 고르기 문구
+		  function sayFor(code, deploying) {
+		    var n = parseInt(code, 10);
+		    var shown = n >= 500 && n <= 599 ? String(n) : "50x";
+		    if (deploying === "1") return { text: "새 버전을 준비하고 있어요", code: shown };
+		    if (!(n >= 500 && n <= 599) || n === 502 || n === 503 || n === 504) return { text: "잠시 숨을 고르는 중이에요", code: shown };
+		    return { text: "문제를 살펴보고 있어요", code: shown };
+		  }
+		  (function () {
+		    var root = document.documentElement;
+		    var say = sayFor(root.getAttribute("data-status"), root.getAttribute("data-deploying"));
+		    document.querySelector("h1").textContent = say.text;
+		    document.getElementById("code").textContent = say.code;
+		
+		    // 우주인 놀이(점수 없음): 톡 누르면 둥실, 끌면 천천히 따라오고 놓으면 느리게 떠다니다 멈춤
+		    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		    var who = document.getElementById("who"), body = document.getElementById("body");
+		    var x = innerWidth * .5 + 120, y = innerHeight * .5 - 150, vx = 0, vy = 0, held = null, moved = 0;
+		    function place() {
+		      x = Math.max(0, Math.min(innerWidth - 84, x)); y = Math.max(0, Math.min(innerHeight - 84, y));
+		      who.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" + (vx * 4).toFixed(2) + "deg)";
+		    }
+		    who.addEventListener("pointerdown", function (e) {
+		      held = { dx: e.clientX - x, dy: e.clientY - y, tx: x, ty: y }; moved = 0;
+		      who.classList.add("held"); who.setPointerCapture(e.pointerId);
+		    });
+		    who.addEventListener("pointermove", function (e) {
+		      if (!held) return;
+		      var tx = e.clientX - held.dx, ty = e.clientY - held.dy;
+		      moved += Math.abs(tx - held.tx) + Math.abs(ty - held.ty);
+		      held.tx = tx; held.ty = ty;
+		      if (calm) { x = tx; y = ty; place(); }
+		    });
+		    // 놓기: pointerup이면 톡(조금만 움직였을 때) 둥실. 잡기가 취소되거나(pointercancel) 포인터를 놓쳐도(lostpointercapture)
+		    // 잡기를 풀어 마지막 목표로 계속 끌려가지 않게(Codex b056ae2 지적 2) — 이때는 톡으로 치지 않음
+		    function release(tapOk) {
+		      if (!held) return;
+		      who.classList.remove("held");
+		      var tap = tapOk && moved < 6;
+		      held = null;
+		      if (tap && !calm && !body.classList.contains("up")) { body.classList.remove("bob"); body.classList.add("up"); }
+		    }
+		    who.addEventListener("pointerup", function () { release(true); });
+		    who.addEventListener("pointercancel", function () { release(false); });
+		    who.addEventListener("lostpointercapture", function () { release(false); });
+		    body.addEventListener("animationend", function (e) {
+		      if (e.animationName === "up") { body.classList.remove("up"); body.classList.add("bob"); }
+		    });
+		    function drift() {
+		      if (held) { vx += (held.tx - x) * .004; vy += (held.ty - y) * .004; }
+		      vx *= .94; vy *= .94; // 물 속처럼 천천히 멈춤
+		      x += vx; y += vy;
+		      place();
+		      requestAnimationFrame(drift);
+		    }
+		    place();
+		    if (!calm) requestAnimationFrame(drift);
+		    addEventListener("resize", place);
+		  })();
+		</script>
+		</body>
+		</html>
+		WAITING {err.status_code}
+		respond "unavailable" {err.status_code}
+	}
+}

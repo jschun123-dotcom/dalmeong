@@ -1,0 +1,39 @@
+# 매일 DB 백업 → 비공개 버킷 (이슈 #25, ARCHITECTURE 3·6-1·9).
+# 트리거: main 정기 실행(schedule, 매일 03:30 KST) + main 대상 수동 실행. 수동 실행의 ref가 main이 아니면
+# guard job(검사 러너 ci)에서 바로 실패하고, 백업 job은 시작되지 않는다(AGENTS.md 보안).
+# 버킷에 쓰고 지우므로 Lightsail 상태를 바꾸는 job과 같은 concurrency 그룹(lightsail-state)에 넣고, 실행 중 취소하지 않는다.
+name: backup
+
+on:
+  schedule:
+    - cron: "30 18 * * *"  # UTC 18:30 = KST 03:30 (수집·재학습과 겹치지 않는 새벽)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 2
+    steps:
+      - name: main에서만
+        env: {REF: "${{ github.ref }}"}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "main이 아닌 ref($REF)에서는 백업하지 않습니다" >&2
+            exit 1
+          fi
+
+  backup:
+    needs: guard
+    if: github.ref == 'refs/heads/main'  # GitHub 서버가 평가 — 검사 러너의 guard 결과만 믿지 않음
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 20
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: pg_dump → 임시 DB에 되살려 줄 수 확인 → 버킷 → 오래된 백업 정리
+        run: bash deploy/backup.sh

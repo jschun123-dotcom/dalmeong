@@ -1,0 +1,28 @@
+# Grafana 데이터 원본(#195). 파일로 미리 넣어 두어 서버에서 손으로 설정하지 않는다(provisioning).
+# 비밀번호는 저장소에 없다: 컨테이너 환경 변수 GRAFANA_DB_PASSWORD(서버 .env → compose)를 읽는다.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s          # 모으는 간격(prometheus.yml)과 같게
+  # 모델 칸(예보 오차)용. grafana_reader = SELECT만, 접속 자체가 읽기 전용(deploy/lib.sh grafana_reader)
+  - name: 달멍 DB (읽기 전용)
+    uid: dalmeong-db
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: grafana_reader
+    editable: false
+    jsonData:
+      database: dalmeong
+      sslmode: disable
+      postgresVersion: 1500
+      maxOpenConns: 2
+    secureJsonData:
+      password: ${GRAFANA_DB_PASSWORD}

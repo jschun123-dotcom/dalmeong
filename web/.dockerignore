@@ -1,0 +1,4 @@
+node_modules
+dist
+# 곡은 버킷에서 서버 music/으로 받고 읽기 전용으로 연결(#182). 빌드에 포함하지 않음.
+public/music

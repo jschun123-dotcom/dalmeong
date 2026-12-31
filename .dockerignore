@@ -1,0 +1,16 @@
+# 저장소 맨 위를 빌드 맥락으로 쓰는 이미지(room, 다음에 api·collector)용
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+# room도 공용 카탈로그 한 파일만 사용(#182), 화면 소스·곡 파일은 제외
+web/*
+!web/music
+web/music/*
+!web/music/catalog.json
+docs
+artifacts
+incoming
+.env
+.env.*
+*.pem

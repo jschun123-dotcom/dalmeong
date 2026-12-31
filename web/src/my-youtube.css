@@ -1,0 +1,37 @@
+/* '내 음악' YouTube 패널(#182): 라디오 상자 안, 라디오와 같은 은은한 모양. 플레이어 앞에는 아무것도 놓지 않음(정책) */
+#my-yt { margin-top: 6px; }
+#my-yt-toggle, #my-yt-form button, #my-yt-picks {
+  font: inherit; font-size: 11.5px; color: #bbb; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.18);
+  border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+#my-yt-toggle[aria-expanded="true"] { color: #fff; border-color: rgba(159,211,255,.45); }
+#my-yt-panel { margin-top: 6px; }
+#my-yt-panel[hidden] { display: none; }
+#my-yt-form { display: flex; gap: 6px; margin: 0 0 6px; }
+#my-yt-link { flex: 1; min-width: 0; font: inherit; font-size: 11.5px; color: #ddd; background: rgba(255,255,255,.06);
+  border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 2px 8px; }
+#my-yt-picks { max-width: 100%; }
+#my-yt-picks option { color: #222; }
+#my-yt-msg { margin: 4px 0 0; font-size: 11px; color: #d9b38c; }
+#my-yt-msg:empty { display: none; }
+#my-yt-player { margin-top: 6px; }
+#my-yt-player:empty { display: none; }
+#my-yt-player iframe { display: block; border: 0; border-radius: 4px; }
+#my-yt-note { margin: 4px 0 0; font-size: 11px; color: #888; }
+/* #281: 영상이 열리면 영상만(링크 칸·추천 목록·안내 숨김), '다른 곡'은 작게 — 누르면 다시 펼침 */
+#my-yt-change { display: none; font: inherit; font-size: 10.5px; color: #999; background: none; border: 0; padding: 2px 0 0; cursor: pointer; }
+#my-yt-panel.video-only #my-yt-form, #my-yt-panel.video-only #my-yt-picks, #my-yt-panel.video-only #my-yt-note { display: none; }
+#my-yt-panel.video-only #my-yt-change { display: inline-block; }
+
+/* #312 ②③ 작은 창: 영상이 열려 있는데 라디오 창으로 안 보일 때(창 닫음·화면만 보기 H·설정이 덮음) 플레이어만 왼쪽 아래에 그대로 보임.
+   YouTube 정책(보이지 않는 플레이어로 재생 금지·200×200 이상·앞을 덮지 않음). iframe은 옮기지 않고(옮기면 다시 읽음) 자리만 바꿈.
+   1인칭·망원에서도 같은 자리(헬멧 화면 위 DOM). 서서히 나타남(결정 008) */
+body.yt-mini #br-dock > #radio { opacity: 1 !important; visibility: hidden; }
+body.yt-mini #my-yt-player { visibility: visible; position: fixed; left: 12px; bottom: 48px; margin: 0; z-index: 6; pointer-events: auto;
+  animation: yt-mini-in 1.2s ease both; }
+@keyframes yt-mini-in { from { opacity: 0; } to { opacity: 1; } }
+/* 화면만 보기(H)에서도 작은 창은 남김(다른 글자·단추는 그대로 숨김) */
+body.screen-only.yt-mini > #br-dock { opacity: 1 !important; }
+body.screen-only.yt-mini #br-dock > :not(#radio) { opacity: 0 !important; pointer-events: none !important; }
+/* 설정 패널이 dock을 덮을 때: dock은 흐리게 그대로, 작은 창만 또렷하게(패널과 겹치지 않는 왼쪽 아래) */
+body.dock-under.yt-mini #br-dock { opacity: 1; }
+body.dock-under.yt-mini #br-dock > :not(#radio) { opacity: .15; }

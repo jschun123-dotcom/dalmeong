@@ -1,0 +1,233 @@
+{
+ "file": "features_targets.csv",
+ "sha256": "a30471a90321d49928a61244667152af735dd0df343e879f97ede7ea1139d0b9",
+ "bytes": 9034994,
+ "rows": 90582,
+ "complete_rows": 88351,
+ "missing": {
+  "v": 507,
+  "n": 2197,
+  "bz_gsm": 280,
+  "bt": 236,
+  "kp_prev": 0,
+  "kp_target": 0
+ },
+ "target_status": {
+  "definitive": 90582
+ },
+ "t_first": "1995-01-01T06",
+ "t_last": "2025-12-31T21",
+ "columns": [
+  "t",
+  "v",
+  "n",
+  "bz_gsm",
+  "bt",
+  "kp_prev",
+  "kp_prev_status",
+  "kp_target",
+  "kp_target_status"
+ ],
+ "igrf": {
+  "version": "14",
+  "file": "igrf14coeffs.txt",
+  "sha256": "8f8d88403028fc4ee92c4f38d97b46e0a87e2cfc496045b43c9e26c1d6b0903c"
+ },
+ "raw_sources": {
+  "fetched_at": "2026-11-19T06:25:59Z",
+  "sources": [
+   {
+    "file": "omni_hour_1995.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=1995-01-01T00:00:00Z&time.max=1996-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 463256,
+    "sha256": "9b39d7cc8fc807fcc248b84ac0d946cb02b4646cfe418fcdfe39255da1ca2b6f"
+   },
+   {
+    "file": "omni_hour_1996.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=1996-01-01T00:00:00Z&time.max=1997-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 463780,
+    "sha256": "e03822cbd59bd5a2ea191b7c0d55fc9afc4269cd4c16aec804d0ed8fdeb4785d"
+   },
+   {
+    "file": "omni_hour_1997.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=1997-01-01T00:00:00Z&time.max=1998-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 462750,
+    "sha256": "a41eb4157c0fb6297fe07fb939b9b399bf4add803a97778a9230a7bb0189884b"
+   },
+   {
+    "file": "omni_hour_1998.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=1998-01-01T00:00:00Z&time.max=1999-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461559,
+    "sha256": "a90cf3038ea84751cc1899f9eb217903cf726eafa945a932b406b003ef9443d8"
+   },
+   {
+    "file": "omni_hour_1999.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=1999-01-01T00:00:00Z&time.max=2000-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 462008,
+    "sha256": "cf14434a6296b7443abca4d449714318194ec6b54deaea0e4c99f0aa0d88eaf0"
+   },
+   {
+    "file": "omni_hour_2000.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2000-01-01T00:00:00Z&time.max=2001-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 464782,
+    "sha256": "782e695db923195cd259276e1c9dbe6302dd48954ce6d47024da8ec00f4ef952"
+   },
+   {
+    "file": "omni_hour_2001.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2001-01-01T00:00:00Z&time.max=2002-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 463612,
+    "sha256": "a173166da56d963801069744b3159bd0f59fc27c37924f8c4c0c6140d99fc2a1"
+   },
+   {
+    "file": "omni_hour_2002.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2002-01-01T00:00:00Z&time.max=2003-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 464167,
+    "sha256": "061e82f094bb3871b62369696e358bd1e68d25414fa2fdc6df6a48642a950133"
+   },
+   {
+    "file": "omni_hour_2003.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2003-01-01T00:00:00Z&time.max=2004-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 462943,
+    "sha256": "c1836be1d5dee4ae1e163a445c004fb5a26884c0e8cb972bc16bbfabc0414592"
+   },
+   {
+    "file": "omni_hour_2004.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2004-01-01T00:00:00Z&time.max=2005-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 462119,
+    "sha256": "5b9ef05751c19d1fce0d232e63e09f9e212e89d6e00c0aa31ebb572335243e45"
+   },
+   {
+    "file": "omni_hour_2005.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2005-01-01T00:00:00Z&time.max=2006-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461274,
+    "sha256": "3e5d2a116f893e0d875a85109227955fb75d1d7d82510f70376340830ba0336b"
+   },
+   {
+    "file": "omni_hour_2006.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2006-01-01T00:00:00Z&time.max=2007-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458495,
+    "sha256": "98ab1dedf764806d3accec3b69e8125ed4cc0cee90eb774c34559995808fcd5b"
+   },
+   {
+    "file": "omni_hour_2007.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2007-01-01T00:00:00Z&time.max=2008-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 457858,
+    "sha256": "b733063940042a46bd056fe677ef7b29399b37846d2053cca6bf211b772b7062"
+   },
+   {
+    "file": "omni_hour_2008.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2008-01-01T00:00:00Z&time.max=2009-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458164,
+    "sha256": "9211947673f893a8f279fcbf55e7985cd494aabc4b703d14d05e09cfadd780a8"
+   },
+   {
+    "file": "omni_hour_2009.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2009-01-01T00:00:00Z&time.max=2010-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 456023,
+    "sha256": "25542a622d4551e2b20913c5574f477f9e5fb7a57edba72b98adabb8cfec12b4"
+   },
+   {
+    "file": "omni_hour_2010.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2010-01-01T00:00:00Z&time.max=2011-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 457022,
+    "sha256": "f52eac3b8c0e388a684fbf068eb40d14a74e4bd83c8d4ce60cf3366e29067f4f"
+   },
+   {
+    "file": "omni_hour_2011.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2011-01-01T00:00:00Z&time.max=2012-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458437,
+    "sha256": "6c1a24fd1ac43b604f394280642ff9c7bf468fe1ba5bbcdd90b1eaa2d24e9cb4"
+   },
+   {
+    "file": "omni_hour_2012.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2012-01-01T00:00:00Z&time.max=2013-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 460739,
+    "sha256": "c058a4942992cf5015fd106b862f8d6564378eb33c9dbd2e8f3cbf9181c5f70f"
+   },
+   {
+    "file": "omni_hour_2013.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2013-01-01T00:00:00Z&time.max=2014-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458906,
+    "sha256": "9c492997da8ffdc415391ebdabe2d0e29aa05ba1e791f448f4669a9ff727696b"
+   },
+   {
+    "file": "omni_hour_2014.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2014-01-01T00:00:00Z&time.max=2015-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 459701,
+    "sha256": "646379159631d168e59b6b6e4be8b5f4c4b528053101c2dc3b9f088d678f0a4e"
+   },
+   {
+    "file": "omni_hour_2015.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2015-01-01T00:00:00Z&time.max=2016-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461290,
+    "sha256": "75b05ee039a1a8efd5c95c4d456722edd9fec675c673afc10121fd429e0bda39"
+   },
+   {
+    "file": "omni_hour_2016.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2016-01-01T00:00:00Z&time.max=2017-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461582,
+    "sha256": "33660dcf9ea6b3b49dee283651477ea83d448d82ab61ed8266a08351c78399ef"
+   },
+   {
+    "file": "omni_hour_2017.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2017-01-01T00:00:00Z&time.max=2018-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 459786,
+    "sha256": "77293a66db0fb5533eac1bcf4c07adec4e8b39826f75953a3378dcaa020610ed"
+   },
+   {
+    "file": "omni_hour_2018.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2018-01-01T00:00:00Z&time.max=2019-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458862,
+    "sha256": "99c018505946c7e67bda77e984391f740bbb2e5c142c6ad7f33ac6be5ecc2f5e"
+   },
+   {
+    "file": "omni_hour_2019.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2019-01-01T00:00:00Z&time.max=2020-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 457608,
+    "sha256": "a961a95b1559c07bf3b80cadd5b7a128d4bfe786e68c802f1d7eee55e8e2455c"
+   },
+   {
+    "file": "omni_hour_2020.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2020-01-01T00:00:00Z&time.max=2021-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 458867,
+    "sha256": "54ab18d5abddc156165225b8b866b738baed95e78b8e770e9d3269354c9495bd"
+   },
+   {
+    "file": "omni_hour_2021.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2021-01-01T00:00:00Z&time.max=2022-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461539,
+    "sha256": "256bcc85f3e94e8c815f9a9cd10b4880c1f6261cb8ba76c4d28e066e09c90252"
+   },
+   {
+    "file": "omni_hour_2022.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2022-01-01T00:00:00Z&time.max=2023-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 460808,
+    "sha256": "f1db55fa630b6b16369497691d639b2f6f12e7a689da61bbf35dfd981724a780"
+   },
+   {
+    "file": "omni_hour_2023.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2023-01-01T00:00:00Z&time.max=2024-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 461864,
+    "sha256": "9506cb653a2dfeee3f387f852cf6f601ae00fd7ab858e180cb2b55ef5b4fd603"
+   },
+   {
+    "file": "omni_hour_2024.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2024-01-01T00:00:00Z&time.max=2025-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 464039,
+    "sha256": "54d65fa8e6723aacc0934fff45ed3e3d9ff8b13352132e12ee74c7c53ed88c6e"
+   },
+   {
+    "file": "omni_hour_2025.csv",
+    "url": "https://amda.irap.omp.eu/service/hapi/data?id=omni-hour-all&time.min=2025-01-01T00:00:00Z&time.max=2026-01-01T00:00:00Z&parameters=omni_imf_mag,omni_imf,omni_sw_n,omni_sw_v,omni_kp",
+    "bytes": 463510,
+    "sha256": "53d5f27b6c1155495f51e38e93ab343b2ae548e41d280ac193c93f944436f6f5"
+   },
+   {
+    "file": "Kp_ap_since_1932.txt",
+    "url": "https://kp.gfz.de/app/files/Kp_ap_since_1932.txt",
+    "bytes": 16636842,
+    "sha256": "34f8603cafecad0ee062034d28d0008bf72028ee7aefb8dd9cde2b91942d0671"
+   }
+  ]
+ }
+}

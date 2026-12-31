@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 탭 아이콘 A: 달 위로 뜬 푸른 지구(#192, 사람이 고름). 직접 그림. 16px에서 보이게(11/23 22시 '좀 작아서 잘 안 보여'):
+       여백 줄이고 지구를 크게, 밝은 테두리 굵게, 작은 부분(크레이터·작은 섬) 뺌 -->
+  <rect width="64" height="64" rx="8" fill="#0b1020"/>
+  <circle cx="32" cy="27" r="23" fill="#2f7bd8"/>
+  <path d="M15 17c6-7 17-7 20 0s-4 10-10 13-5 10-10 8-7-9-5-14 2-5 5-7z" fill="#5fae6b"/>
+  <path d="M32 4a23 23 0 0 1 0 46a13 23 0 0 0 0-46z" fill="#0b1020" opacity=".4"/>
+  <circle cx="32" cy="27" r="23" fill="none" stroke="#bfe0ff" stroke-width="3.5"/>
+  <path d="M-2 47c18-8 50-8 68 0v19H-2z" fill="#cfcac0" stroke="#f4f1ea" stroke-width="3"/>
+</svg>

@@ -1,0 +1,34 @@
+# 관측소 예전 기록 옮기기 (이슈 #85, Q115). 사람이 Actions에서 버튼으로 한 번(다시 눌러도 같은 실행은 건너뜀).
+# 버킷 retrain/history.jsonl(+ datasets/<버전>/result.json) → 서버 DB model_runs. 서버 서비스는 바꾸지 않고 DB에 행만 더한다.
+# main 대상 수동 실행만. ref가 main이 아니면 guard(검사 러너 ci)에서 바로 실패 → 서버 job은 시작하지 않는다(ARCH 6-1).
+name: observatory-import
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 5
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        env: {REF: "${{ github.ref }}"}
+        run: '[ "$REF" = refs/heads/main ] || { echo "main이 아닌 ref($REF)로는 실행하지 않음"; exit 1; }'
+
+  import:
+    needs: guard
+    if: github.ref == 'refs/heads/main'  # GitHub 서버가 평가 — 검사 러너의 guard 결과만 믿지 않음
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}  # actions: 예전 실행의 시각(Actions API)
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: 버킷 기록 → DB model_runs (실행 시각은 Actions API, 토큰은 stdin으로만)
+        env: {TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: printf '%s\n' "$TOKEN" | deploy/model_history_import.sh

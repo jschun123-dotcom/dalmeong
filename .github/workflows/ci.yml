@@ -1,0 +1,57 @@
+# CI: 테스트만 (ARCHITECTURE 6-1). PR·main push 모두 검사 전용 러너(self-hosted, ci — 운영 서버와 분리된 인스턴스)에서 돈다.
+# 운영 러너(lightsail) job·배포·태그 job은 여기에 넣지 않는다.
+name: ci
+
+on:
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]   # 문서만 바뀌면 검사하지 않음
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 서버 시작 스크립트 문법 검사 (#27)
+        run: |
+          bash -n deploy/lightsail/launch.sh
+          shellcheck -S style deploy/lightsail/launch.sh
+      - name: check.sh (pytest + web 빌드)
+        run: scripts/check.sh
+
+  # 이슈 #14·#22: 이미지 4개를 만들고, 서버와 같은 compose 묶음으로 띄워 앞단 caddy를 거쳐 확인한다.
+  # 검사 러너(ci)에서만 돈다(푸시·배포·비밀값 없음 — 배포는 deploy.yml). 운영 러너(lightsail)에는 가지 않는다.
+  images:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # 오류 페이지 확인(error_pages_check.sh)이 페이지 스크립트를 node로 돌림 — 검사 러너에 node가 없어 여기서 받음(#240)
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: 이미지 빌드
+        run: |
+          docker build -t dalmeong-web:ci web/
+          docker build -f room/Dockerfile -t dalmeong-room:ci .
+          docker build -f api/Dockerfile -t dalmeong-api:ci .
+          docker build -f collector/Dockerfile -t dalmeong-collector:ci .
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep dalmeong
+      - name: compose로 띄워 서비스별 확인 (deploy/stack_check.sh)
+        run: deploy/stack_check.sh dalmeong-web:ci dalmeong-room:ci dalmeong-api:ci dalmeong-collector:ci

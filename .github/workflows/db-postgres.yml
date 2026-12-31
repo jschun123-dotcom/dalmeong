@@ -1,0 +1,47 @@
+# DB 계약 시험을 실제 PostgreSQL에서 (이슈 #15, Codex 검토 6).
+# check.sh는 SQLite로만 돈다(Docker 없음). 운영 DB와 같은 PostgreSQL에서도 같은 시험이 통과하는지 여기서 본다.
+# 검사 러너(ci) + 서비스 컨테이너만 쓴다. 운영 러너(lightsail) job은 넣지 않는다(ARCHITECTURE 6-1).
+name: db-postgres
+
+on:
+  pull_request:
+    paths: ["db/**", "pyproject.toml", "uv.lock", ".github/workflows/db-postgres.yml"]
+  push:
+    branches: [main]
+    paths: ["db/**", "pyproject.toml", "uv.lock", ".github/workflows/db-postgres.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only        # 이 job 안에서만 쓰고 사라지는 시험용 DB (비밀값 아님)
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DB_TEST_POSTGRES_URL: postgresql://postgres:ci-only@localhost:5432/postgres
+      DB_TEST_REQUIRE_POSTGRES: "1"         # URL이 없으면 건너뛰지 않고 실패
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked
+      - name: PostgreSQL 버전
+        run: uv run python -c "import os, psycopg; print(psycopg.connect(os.environ['DB_TEST_POSTGRES_URL']).execute('select version()').fetchone()[0])"
+      - name: DB 계약 시험 (SQLite + PostgreSQL)
+        run: uv run pytest -v db/tests -W error
+      - name: 마이그레이션 명령 (빈 DB에 적용 → 다시 실행하면 할 일 없음)
+        run: |
+          uv run python -m db.migrate "$DB_TEST_POSTGRES_URL"
+          uv run python -m db.migrate "$DB_TEST_POSTGRES_URL"

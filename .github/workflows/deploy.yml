@@ -1,0 +1,176 @@
+# 태그 배포 (이슈 #22, ARCHITECTURE 6-1·6-2·6-3). 필수 ②: 테스트를 거쳐 서버까지.
+# 시작: `v*` 태그 push, 또는 main 대상 수동 실행(같은 태그 다시 배포 / 자동 복귀 시연).
+# 순서: verify(검사 러너 ci, 읽기만) 태그가 main에 포함됐는지 → 같은 SHA로 check.sh — 판정은 운영 러너에 닿기 전에
+#       → build(운영 러너) 같은 커밋의 ci(check·images) 성공 확인 → 이미지 4개 → GHCR 푸시(토큰 stdin) → release.json(digest)
+#         (compose 확인은 운영 서버에서 안 함 — 같은 묶음 이름 dalmeong·80/443이라 운영 DB 볼륨을 지움. 같은 커밋은 main push 때 ci.yml images가 확인)
+#       → deploy(self-hosted) deploy/deploy.sh: 상태 일치 → 기록 → 교체 → 서비스별 확인 → 실패 시 자동 복귀
+#       → release(운영 러너) 배포가 성공하면 GitHub Release: 직전 v* 태그 이후 병합된 PR 목록을 릴리스 노트로
+# 무엇이 바뀌었나: 실행 이름은 태그, 요약(job summary)에 태그 메시지 첫 줄. 태그는 `git tag -a v0.1.2 -m "바뀐 것 한 줄"`로
+# 판정(verify)은 검사 러너, 쓰기·운영 job은 운영 러너(#278). 운영 러너 job은 verify가 통과해야만 시작한다(AGENTS 보안). 서버 변경 job은 lightsail-state, 실행 중 취소 안 함.
+name: deploy
+# 실행 목록에서 어떤 배포인지 보이게(태그 메시지는 checkout 뒤에만 읽을 수 있어 요약에 적음)
+run-name: "배포 ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}${{ github.event_name == 'workflow_dispatch' && ' (수동 다시 배포)' || '' }}"
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "배포할 v* 태그 (main에 포함된 것)"
+        required: true
+      simulate_failure:
+        description: "배포 뒤 확인을 일부러 실패시켜 자동 복귀를 시연"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
+jobs:
+  verify:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      msg: ${{ steps.msg.outputs.msg }}
+    steps:
+      - name: 수동 실행은 main 대상만 (ARCH 6-1)
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: echo "main이 아닌 ref($GITHUB_REF)로는 배포하지 않음" && exit 1
+      - name: 태그 이름 확인
+        run: '[[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "v* 태그가 아님: $TAG"; exit 1; }'
+      - uses: actions/checkout@v7
+        with: {ref: "refs/tags/${{ env.TAG }}", fetch-depth: 0}
+      - name: 태그 커밋이 main에 포함됐는지
+        id: sha
+        run: |
+          sha="$(git rev-parse HEAD)"
+          git fetch -q origin main
+          git merge-base --is-ancestor "$sha" origin/main || { echo "태그 $TAG($sha)가 main에 없음 → 배포 안 함"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: 이번 배포에서 바뀐 것 (태그 메시지 첫 줄 → 요약)
+        id: msg
+        run: |
+          # checkout이 주석 태그를 가벼운 태그로 덮는 경우가 있어 태그 객체를 다시 받음
+          git fetch -qf origin "refs/tags/$TAG:refs/tags/$TAG"
+          msg="$(git for-each-ref "refs/tags/$TAG" --format='%(contents:subject)')"
+          [[ -n "$msg" ]] || msg="$(git log -1 --format=%s "$TAG") (주석 없는 태그 — 커밋 제목)"
+          echo "msg=$msg" >> "$GITHUB_OUTPUT"
+          { echo "## 배포 $TAG — $msg"; echo; echo "커밋: \`$(git rev-parse --short HEAD)\`"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-node@v7
+        with: {node-version-file: .node-version, cache: npm, cache-dependency-path: web/package-lock.json}
+      - name: 같은 SHA로 테스트 (check.sh)
+        run: scripts/check.sh
+
+  build:
+    needs: verify
+    # ref 조건은 GitHub 서버가 평가(검사 러너가 verify를 속여도 main·v* 태그가 아니면 운영 러너에 안 감)
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 25
+    permissions: {contents: read, packages: write, actions: read}  # actions: 같은 커밋의 ci 실행 결과 읽기
+    env:
+      REG: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ needs.verify.outputs.sha }}", fetch-depth: 0}
+      - name: 같은 커밋의 ci(check·images) 성공 확인 — 실패·진행 중·없음이면 배포 중단
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          # ci.yml은 문서만 바뀐 커밋에서 돌지 않음(paths-ignore) → 문서만 바꾼 커밋은 부모로 거슬러 올라가 확인
+          # -z: 한글 이름을 따옴표·8진수로 감싸지 않게(#288, 감싸면 docs/·.md 판정이 빗나감)
+          c="$SHA"
+          for _ in $(seq 1 30); do
+            # status=success 조건은 색인이 늦으면 0건이 됨(#357, 비공개 전환 직후) → 조건 없이 받아 성공을 직접 거름
+            n="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$c&event=push&per_page=100" --paginate --jq '[.workflow_runs[] | select(.conclusion == "success")] | length' | awk '{s += $1} END {print s + 0}')"   # 페이지마다 한 줄 → 합계
+            if [ "$n" -gt 0 ]; then echo "ci 성공: $c"; exit 0; fi
+            if git diff -z --name-only "$c^" "$c" | grep -zvE '^docs/|\.md$' | grep -zq .; then
+              echo "커밋 ${c}의 ci(main push) 성공 기록이 없음(실패·진행 중·없음) → 배포 안 함. ci가 끝난 뒤 수동 다시 배포" >&2; exit 1
+            fi
+            c="$(git rev-parse "$c^")"
+          done
+          echo "문서만 바꾼 커밋이 30개 넘게 이어짐 → 배포 안 함" >&2; exit 1
+      - name: 이미지 빌드
+        run: |
+          docker build -t "$REG/web:$TAG" web/
+          for s in room api collector; do docker build -f "$s/Dockerfile" -t "$REG/$s:$TAG" .; done
+      - name: GHCR 푸시 (토큰은 stdin)
+        env: {TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for s in web room api collector; do docker push -q "$REG/$s:$TAG"; done
+      - name: release.json (이미지 digest)
+        env: {SHA: "${{ needs.verify.outputs.sha }}"}
+        run: |
+          python3 - <<'PY' > release.json
+          import json, os, subprocess
+          reg, tag = os.environ["REG"], os.environ["TAG"]
+          d = {"tag": tag, "sha": os.environ["SHA"], "model_format": 1}
+          for s in ["web", "room", "api", "collector"]:
+              d[s] = subprocess.check_output(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", f"{reg}/{s}:{tag}"], text=True).strip()
+          print(json.dumps(d, indent=1))
+          PY
+          cat release.json
+      - uses: actions/upload-artifact@v7
+        with: {name: release, path: release.json}
+      - name: 로그아웃
+        if: always()
+        run: docker logout ghcr.io
+
+  deploy:
+    needs: [verify, build]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 20
+    permissions: {contents: read, packages: read}
+    concurrency:
+      group: lightsail-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ needs.verify.outputs.sha }}"}
+      - uses: actions/download-artifact@v8
+        with: {name: release}
+      - name: GHCR 로그인 (토큰은 stdin)
+        env: {TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: 배포 → 서비스별 확인 → 실패 시 자동 복귀
+        env:
+          SIMULATE_FAILURE: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure && '1' || '0' }}
+        run: deploy/deploy.sh release.json
+      - name: 로그아웃
+        if: always()
+        run: docker logout ghcr.io
+
+  # 배포가 성공했을 때만: GitHub Release(직전 v* 태그 이후 병합된 PR 목록). 쓰기 권한이라 운영 러너(신뢰 이벤트만, PR 코드가 돌지 않음)
+  release:
+    needs: [verify, deploy]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, lightsail]
+    timeout-minutes: 5
+    permissions: {contents: write}  # 릴리스 만들기에 필요한 최소 권한
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ needs.verify.outputs.sha }}", fetch-depth: 0}
+      - name: 릴리스 만들기 (직전 태그 이후 PR 목록)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MSG: ${{ needs.verify.outputs.msg }}
+        run: |
+          echo "$TOKEN" | gh auth login --with-token
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "릴리스 $TAG 이미 있음(같은 태그 다시 배포) → 그대로 둠"; exit 0
+          fi
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
+          args=(--verify-tag --generate-notes --title "$TAG — $MSG")
+          [[ -n "$prev" ]] && args+=(--notes-start-tag "$prev")
+          gh release create "$TAG" "${args[@]}"
+          echo "릴리스: $TAG (직전 태그: ${prev:-없음})" >> "$GITHUB_STEP_SUMMARY"

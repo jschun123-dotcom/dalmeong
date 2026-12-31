@@ -1,0 +1,20 @@
+# web 컨테이너 안의 정적 파일 서버. 바깥 HTTPS는 앞단 caddy가 맡는다(#22).
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode gzip
+	# #354: Vite가 만든 /assets/ 파일은 이름에 내용 해시가 붙어 내용이 바뀌면 이름도 바뀐다 → 1년 캐시, 다시 묻지 않음(immutable).
+	# 해시 붙은 이름 모양만: Vite 기본 [name]-[hash].확장자, 해시 8자(A-Z a-z 0-9 _ -). /assets/ 아래라도 이 모양이 아니면 그대로.
+	# 있는 파일에만(file) — 없는 주소의 404가 캐시되지 않게. html·public 파일(해시 없음)·곡은 그대로(바뀌면 바로 다시 받게).
+	# 빌드 이름 규칙이 바뀌면 deploy/stack_check.sh(CI)가 index.html의 js·css에 긴 캐시가 없다고 실패함
+	@hashed {
+		path_regexp ^/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
+		file
+	}
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	file_server
+}

@@ -1,0 +1,40 @@
+{
+  "source": "LROC NAC DTM APOLLO11 (2 m) + orthophoto M150361817 (0.5 m)",
+  "credit": "NASA/GSFC/Arizona State University",
+  "license": "public domain (PDS LROC data node)",
+  "link": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_APOLLO11",
+  "landing": {
+    "lat": 0.6741,
+    "lon": 23.473
+  },
+  "extentM": {
+    "west": 1300.0,
+    "east": 1100.0,
+    "south": 1200.0,
+    "north": 1200.0
+  },
+  "height": {
+    "file": "a11_height.u16",
+    "cols": 600,
+    "rows": 600,
+    "stepM": 4.0,
+    "minM": -27.0,
+    "maxM": 7.5,
+    "encoding": "u16 little-endian, h = minM + v/65535*(maxM-minM). 착륙 지점 좌표의 높이 기준",
+    "planeRemoved": {
+      "eastMPerKm": -12.77,
+      "southMPerKm": 9.29
+    }
+  },
+  "ortho": {
+    "files": [
+      "a11_ortho_2048.jpg",
+      "a11_ortho_1024.jpg"
+    ],
+    "brightness": "0.5~99.5 백분위 늘림(66~174), 감마 0.75"
+  },
+  "sha256": {
+    "NAC_DTM_APOLLO11_E008N0234.IMG": "5e14dffcd982745f15092739a6b12f1e2bb4cd876961e1e3dffdb8a59a857bfa",
+    "NAC_DTM_APOLLO11_M150361817_50CM.IMG": "d07bceaaba8c0724aeb743d7d35ec93899993b4e5afa122cbc2ad9ce49cf54a2"
+  }
+}

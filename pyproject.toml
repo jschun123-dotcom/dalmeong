@@ -1,0 +1,57 @@
+[project]
+name = "dalmeong"
+version = "0.0.0"
+description = "달멍: 달에서 지구를 보는 실시간 화면 + 오로라 예보 ML 서비스"
+requires-python = ">=3.14,<3.15"
+# 기본 의존성 = 서버에서 도는 서빙용 (api, room, collector)
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "onnxruntime",
+    "python-socketio",
+    "psycopg[binary]>=3.3.9",  # api·collector가 postgres를 읽고 쓴다
+    "pillow>=13.0.0",  # collector: 히마와리 타일 4장을 한 장으로 붙임 (#21)
+    "prometheus-client>=0.21",  # api·room /metrics, collector 지표 파일(#195, 운영 대시보드)
+    "h5py>=3.12",  # collector: NOAA GMGSI 전 지구 구름(netCDF4 = HDF5) 읽기 (#187). numpy는 onnxruntime이 이미 끌어옴
+]
+
+[dependency-groups]
+# 학습·모델 변환 (CI 학습 job에서만 설치)
+train = [
+    "scikit-learn",
+    "skl2onnx",
+    "onnx",
+    "protobuf==6.33.0",
+    "geopack>=1.0.13",
+]
+# 화면 자료 만들기 스크립트(scripts/, 사람·개발 PC에서만): 구름 움직임 보간 흐름(make_cloud_flow.py)
+tools = [
+    "opencv-python-headless",
+    "numpy",
+    "pillow",
+]
+# 실제 지형 받기·자르기(scripts/terrain_a11.py, #42)
+terrain = [
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+]
+# 테스트
+dev = [
+    "pytest",
+    "httpx",
+    "python-socketio[client]",
+]
+# 데이터 이해(EDA) 그림 (training/eda.py, 로컬에서만. CI에는 안 씀)
+eda = [
+    "matplotlib>=3.11.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["api/tests", "room/tests", "db/tests", "training/tests", "collector/obs/tests", "collector/forecast/tests", "collector/tests", "deploy/tests", "scripts/tests"]
+pythonpath = ["."]
+addopts = "--import-mode=importlib -m 'not integration'"
+# integration: 실제 서버·TCP 포트가 필요한 검사. 기본 실행에서 빠짐, `uv run pytest -m integration`으로 따로 돌린다
+markers = ["integration: 실제 서버와 TCP 포트가 필요한 검사 (기본 pytest에서 제외)"]

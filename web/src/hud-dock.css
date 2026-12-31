@@ -1,0 +1,13 @@
+/* 오른쪽 아래 줄(#70 ①): 위에서부터 라디오 · 표정 줄 · 프레임 표시 · 안내. 각자의 fixed 위치는 끄고 차례로 쌓는다 */
+#br-dock { position: fixed; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+           max-width: calc(100vw - 24px); pointer-events: none; transition: opacity 1s; }
+#br-dock > * { pointer-events: auto; }
+#br-dock > #radio, #br-dock > #room-faces, #br-dock > #frame-meter, #br-dock > #hint {
+  position: static; right: auto; bottom: auto; left: auto; transform: none; }
+#br-dock > #hint, #br-dock > #frame-meter { pointer-events: none; padding-right: 4px; }
+#br-dock > #frame-meter[hidden] { display: none; }
+
+/* 설정 패널은 항상 dock 위. 창이 너무 낮아 패널이 dock을 덮어야 할 때만 dock을 흐리게(설정을 가리지 않게) */
+#settings { z-index: 3; box-sizing: border-box; } /* max-height에 안쪽 여백까지 포함(dock 위에서 정확히 끝나게) */
+body.dock-under #br-dock { opacity: .15; }
+body.dock-under #br-dock > * { pointer-events: none; }
